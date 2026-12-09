@@ -77,6 +77,7 @@ class _Cliente:
 class Servidor:
     def __init__(self, nucleo, shell=None):
         self.nucleo = nucleo
+        nucleo.servidor = self
         self.shell = shell                       # la app de escritorio (ocultar/mostrar ventana, salir…)
         self.token_local = secrets.token_urlsafe(32)
         self.arranque = secrets.token_hex(4)     # cambia en cada arranque: el móvil sabe que debe recargar
@@ -90,6 +91,7 @@ class Servidor:
         self.puerto: int | None = None
         self.host: str | None = None
         self.al_cambiar_puerto = None    # la ventana se recarga si el puerto cambia
+        self._cerrojo_ajustes = threading.Lock()
         self.clientes: set[_Cliente] = set()
         self.extras: dict = {}                   # otros módulos (pantalla, túnel…) cuelgan aquí lo suyo
         self._listo = threading.Event()
@@ -275,8 +277,62 @@ class Servidor:
         self.descubridor.detener()
         if self.loop and self.loop.is_running():
             self.loop.call_soon_threadsafe(self.loop.stop)
-        if self.hilo:
+        if self.hilo and self.hilo.is_alive() and self.hilo is not threading.current_thread():
             self.hilo.join(5)
+
+    # -------------------------------------------------------------------- ajustes ----
+    def cambiar_ajustes(self, datos: dict, local: bool = True) -> tuple[dict, dict]:
+        """Valida, guarda y aplica ajustes (desde la interfaz o el icono de la bandeja).
+        Devuelve (cambiados, errores). Llamar fuera del bucle del servidor: puede reabrir el puerto."""
+        from . import ajustes
+        limpios, errores = ajustes.validar(datos, local)
+        cfg = self.nucleo.cfg
+        cambiados: dict = {}
+        with self._cerrojo_ajustes:
+            for seccion, campos in limpios.items():
+                for clave, v in campos.items():
+                    if cfg[seccion].get(clave) != v:
+                        cfg[seccion][clave] = v
+                        cambiados.setdefault(seccion, {})[clave] = v
+            if cambiados:
+                self.nucleo.guardar_config()
+        if cambiados:
+            self._efectos(cambiados)
+            for f in list(self.nucleo.oyentes_config):   # la ventana y el móvil se refrescan
+                try:
+                    f()
+                except Exception:  # noqa: BLE001
+                    pass
+        return cambiados, errores
+
+    def _efectos(self, cambiados: dict):
+        """Lo que hay que hacer cuando cambian ciertos ajustes."""
+        n = self.nucleo
+        g = cambiados.get("general", {})
+        if "iniciar_con_windows" in g:
+            from ..sistema import inicio_con_windows
+            error = inicio_con_windows(bool(g["iniciar_con_windows"]))
+            if error:
+                n.log(f"⚠ {error}", "aviso")
+        r = cambiados.get("remoto", {})
+        if "activo" in r or "puerto" in r:
+            self.reconfigurar()
+            n.log("📱 Acceso desde otros dispositivos " + ("activado." if self.remoto_activo else "desactivado."))
+        if "tunel" in r or "activo" in r:
+            tunel = self.extras.get("tunel")
+            if tunel:
+                tunel.aplicar()
+        llm = cambiados.get("llm", {})
+        if "motor_integrado" in llm and not llm["motor_integrado"]:
+            from .. import motor
+            motor.devolver_autoarranque(n.log)
+        if set(llm) & {"backend", "url", "modelo", "modelo_texto", "motor_integrado", "api_key"}:
+            threading.Thread(target=n.comprobar_modelo, daemon=True).start()
+        for f in list(self.extras.get("al_cambiar_ajustes", [])):
+            try:
+                f(cambiados)
+            except Exception:  # noqa: BLE001
+                pass
 
     # ------------------------------------------------------------------- seguridad ----
     def ip_cliente(self, request: web.Request) -> str:

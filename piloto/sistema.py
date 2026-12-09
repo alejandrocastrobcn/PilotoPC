@@ -97,6 +97,12 @@ class InstanciaUnica:
 
     @staticmethod
     def avisar_a_la_abierta() -> bool:
+        if sys.platform.startswith("win"):
+            try:  # este proceso lo acaba de abrir el usuario: deja que la otra copia se ponga delante
+                import ctypes
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)   # ASFW_ANY
+            except Exception:
+                pass
         try:
             with socket.create_connection(("127.0.0.1", PUERTO_INSTANCIA), timeout=2) as c:
                 c.sendall(b"PILOTOPC:MOSTRAR")

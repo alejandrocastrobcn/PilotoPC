@@ -78,7 +78,7 @@ Navegador de otro PC
 
 ## Fases (todas en la rama v2)
 
-- [ ] F1 Base: servidor aiohttp + auth + eventos; app (ventana pywebview + bandeja + instancia única);
+- [x] F1 Base: servidor aiohttp + auth + eventos; app (ventana pywebview + bandeja + instancia única);
       motor Ollama escondido; migración de config; dependencias y arranque tolerante a fallos
 - [ ] F2 Interfaz: sistema de diseño + todas las pantallas (Inicio/IA, modos, registro, resultados,
       tareas, ajustes, modelo, 🩺, dispositivos) — escritorio y móvil

@@ -19,9 +19,12 @@ from .config import CARPETA_BOT, CARPETA_REGISTROS, RAIZ
 
 OK, AVISO, ERROR, INFO = "ok", "aviso", "error", "info"
 ICONOS = {OK: "✅", AVISO: "⚠️", ERROR: "❌", INFO: "ℹ️"}
-LIBRERIAS = {"customtkinter": "customtkinter", "requests": "requests", "PIL": "pillow", "mss": "mss",
-             "pyautogui": "pyautogui", "pynput": "pynput", "playwright": "playwright", "qrcode": "qrcode",
-             "pyperclip": "pyperclip"}
+LIBRERIAS = {"requests": "requests", "PIL": "pillow", "mss": "mss", "pyautogui": "pyautogui", "pynput": "pynput",
+             "playwright": "playwright", "qrcode": "qrcode", "pyperclip": "pyperclip", "psutil": "psutil",
+             "aiohttp": "aiohttp", "cryptography": "cryptography", "av": "av", "numpy": "numpy",
+             "pystray": "pystray"}
+if sys.platform.startswith("win"):
+    LIBRERIAS.update({"webview": "pywebview", "dxcam": "dxcam", "pyaudiowpatch": "PyAudioWPatch"})
 ES_WINDOWS = sys.platform.startswith("win")
 
 
@@ -169,36 +172,93 @@ def c_minecraft(cfg):
     return OK, f"Bot de Minecraft listo (Node.js {v})."
 
 
-def c_movil(cfg, nucleo=None):  # noqa: C901
-    from .remoto import PUERTO_DESCUBRIR, ip_local
+def c_movil(cfg, nucleo=None):
+    from .servidor.descubrir import PUERTO_DESCUBRIR, ip_local
     cr = cfg.get("remoto", {})
-    puerto = int(cr.get("puerto", 8765))
-    activo = bool(cr.get("activo")) or bool(nucleo and nucleo.remoto and nucleo.remoto.activo)
-    if not activo:
-        return AVISO, "Control desde el móvil DESACTIVADO: actívalo en la pestaña 📱 Móvil."
+    srv = getattr(nucleo, "servidor", None)
+    if not cr.get("activo"):
+        return AVISO, "Acceso desde el móvil DESACTIVADO: actívalo en PilotoPC › Dispositivos."
+    puerto = (srv.puerto if srv and srv.puerto else None) or int(cr.get("puerto", 8765))
     import requests
+    s = requests.Session()
+    s.trust_env = False
     try:
-        hola = requests.get(f"http://127.0.0.1:{puerto}/api/hola", timeout=5).json()
-    except Exception as e:
-        return ERROR, (f"El control desde el móvil está activado pero no responde en el puerto {puerto} "
-                       f"(¿está PilotoPC abierto? ¿otro programa usa ese puerto?): {e.__class__.__name__}")
+        hola = s.get(f"http://127.0.0.1:{puerto}/api/hola", timeout=5).json()
+    except Exception as e:  # noqa: BLE001
+        return ERROR, (f"El acceso desde el móvil está activado pero PilotoPC no responde en el puerto {puerto} "
+                       f"(¿está abierto? ¿otro programa usa ese puerto?): {e.__class__.__name__}")
     udp = False
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.settimeout(2)
-            s.sendto(b"PILOTOPC?", ("127.0.0.1", PUERTO_DESCUBRIR))
-            udp = b"PilotoPC" in s.recvfrom(1024)[0]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.settimeout(2)
+            so.sendto(b"PILOTOPC?", ("127.0.0.1", PUERTO_DESCUBRIR))
+            udp = b"PilotoPC" in so.recvfrom(1024)[0]
     except OSError:
         pass
     ip = ip_local()
+    vinculados = len(srv.dispositivos.lista()) if srv else None
+    partes = [f"WiFi http://{ip}:{puerto}/"]
+    if vinculados is not None:
+        partes.append(f"{vinculados} dispositivo(s) vinculado(s)" if vinculados else "ningún dispositivo vinculado aún")
     app = hola.get("app_android", {}).get("versionName")
-    texto = (f"Control desde el móvil activo en http://{ip}:{puerto}/ (PIN {cr.get('pin')})"
-             + (f", app Android {app} disponible" if app else "") + ".")
+    if app:
+        partes.append(f"app Android {app}")
+    texto = "Acceso desde el móvil activo · " + " · ".join(partes) + "."
     if not udp:
-        return AVISO, texto + " La búsqueda automática de la app no responde (escribe la dirección a mano en la app)."
+        return AVISO, texto + " La búsqueda automática en la WiFi no responde (se puede vincular con el QR igual)."
     if ip.startswith("127."):
         return AVISO, texto + " No encuentro la IP de la WiFi: ¿está el PC conectado a la red?"
     return OK, texto
+
+
+def c_motor(cfg):
+    """El motor de IA integrado (Ollama escondido dentro de PilotoPC)."""
+    from . import motor
+    from .util import RUTAS_OLLAMA, buscar_programa
+    cl = cfg["llm"]
+    if not motor.integrado(cl):
+        if cl.get("backend", "ollama") != "ollama":
+            return None                       # otro servidor de IA: lo revisa «IA»
+        return INFO, "Motor de IA: usas tu propio Ollama (el motor integrado está desactivado en Ajustes)."
+    exe = buscar_programa("ollama", RUTAS_OLLAMA)
+    if not exe:
+        return ERROR, "Motor de IA: no encuentro Ollama en este PC. Vuelve a ejecutar INSTALAR.bat (lo instala solo)."
+    ok = motor.responde(cl, 3)
+    if not ok:
+        ok = bool(motor.asegurar(cl))
+    if not ok:
+        return ERROR, ("Motor de IA: no arranca. Mira registros\\motor_ia.log o reinicia el PC; si sigue igual, "
+                       "vuelve a ejecutar INSTALAR.bat.")
+    otra = motor.procesos_app_ollama()
+    detalle = "escondido dentro de PilotoPC" if motor.nuestro() else "lo abrió otro programa, PilotoPC lo usa igual"
+    if otra:
+        return AVISO, f"Motor de IA funcionando ({detalle}), pero la app de Ollama sigue abierta: ciérrala junto al reloj."
+    return OK, f"Motor de IA funcionando ({detalle})."
+
+
+def c_ventana(cfg):
+    """La ventana integrada (WebView2) y el icono junto al reloj."""
+    if not ES_WINDOWS:
+        return None
+    faltan = [n for m, n in (("webview", "pywebview"), ("pystray", "pystray")) if importlib.util.find_spec(m) is None]
+    if faltan:
+        return AVISO, ("Ventana: faltan " + ", ".join(faltan) + "; PilotoPC se abre en Edge mientras tanto. "
+                       "Se instalan solas al abrir PilotoPC con internet (o con INSTALAR.bat).")
+    version = None
+    import winreg
+    for raiz, ruta in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"),
+                       (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}")):
+        try:
+            with winreg.OpenKey(raiz, ruta) as k:
+                version = winreg.QueryValueEx(k, "pv")[0]
+                if version and version != "0.0.0.0":
+                    break
+        except OSError:
+            continue
+    if not version or version == "0.0.0.0":
+        return AVISO, ("Ventana: falta «Microsoft Edge WebView2» (viene con Windows 11). PilotoPC se abre en Edge "
+                       "mientras tanto; para la ventana propia instálalo desde microsoft.com/edge/webview2.")
+    return OK, f"Ventana integrada lista (WebView2 {version})."
 
 
 def c_red_privada(cfg):
@@ -259,7 +319,8 @@ def c_inicio(cfg):
 
 
 COMPROBACIONES = (
-    ("Versión", c_version), ("Python", c_python), ("Librerías", c_librerias), ("IA", c_ia),
+    ("Versión", c_version), ("Python", c_python), ("Librerías", c_librerias), ("Ventana", c_ventana),
+    ("Motor", c_motor), ("IA", c_ia),
     ("Pantalla", c_pantalla), ("Navegador", c_navegador), ("Minecraft", c_minecraft), ("Móvil", c_movil),
     ("Red", c_red_privada), ("Firewall", c_firewall), ("Inicio", c_inicio),
 )

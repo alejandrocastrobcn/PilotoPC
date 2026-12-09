@@ -207,21 +207,29 @@ def _esperar_proceso(pid: int, segundos: float = 30):
         time.sleep(0.3)
 
 
+# Sin ventanas negras de consola mientras se instalan las librerías
+_SIN_CONSOLA = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
+
+
 def _finalizar(pid: int, cambios: dict):
     _esperar_proceso(pid)
     time.sleep(0.5)
     notas = []
     if cambios.get("pip"):
         r = subprocess.run([_python_consola(), "-m", "pip", "install", "-r", str(RAIZ / "requirements.txt"),
-                            "--disable-pip-version-check", "-q"], capture_output=True, text=True)
+                            "--disable-pip-version-check", "-q"], capture_output=True, text=True,
+                           creationflags=_SIN_CONSOLA)
         notas.append("librerías actualizadas" if r.returncode == 0 else "fallo al actualizar librerías: "
                      + (r.stderr or r.stdout)[-300:])
+        if r.returncode == 0:
+            from .reparar import marcar
+            marcar()     # si falló, PilotoPC lo reintentará al abrirse (piloto/reparar.py)
     if cambios.get("npm"):
         from .util import RUTAS_NPM, buscar_programa
         npm = buscar_programa("npm", RUTAS_NPM)
         if npm:
             r = subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=str(RAIZ / "minecraft_bot"),
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, creationflags=_SIN_CONSOLA)
             notas.append("bot de Minecraft actualizado" if r.returncode == 0 else "fallo en npm install")
     MARCA.write_text(json.dumps({"version": cambios.get("version"), "anterior": cambios.get("anterior"),
                                  "notas": notas}, ensure_ascii=False), encoding="utf-8")

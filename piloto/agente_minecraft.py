@@ -118,7 +118,7 @@ def detectar_lan(segundos: float = 4.0) -> list[dict]:
 def _ips_locales() -> set:
     ips = {"127.0.0.1"}
     try:
-        from .remoto import ip_local
+        from .servidor.descubrir import ip_local
         ips.add(ip_local())
     except Exception:
         pass

@@ -11,7 +11,7 @@ import time
 from aiohttp import web
 
 from .. import VERSION, tareas
-from ..config import CARPETA_REGISTROS, CARPETA_RESULTADOS, guardar
+from ..config import CARPETA_REGISTROS, CARPETA_RESULTADOS
 from ..nucleo import MODOS
 from ..util import a_entero, a_float
 from . import ajustes
@@ -239,46 +239,19 @@ def _esquema() -> dict:
 async def config_cambiar(request):
     s = _srv(request)
     d = await _cuerpo(request)
-    limpios, errores = ajustes.validar(d, _es_local(request))
-    if errores and not limpios:
+    cambiados, errores = await s.en_hilo(s.cambiar_ajustes, d, _es_local(request))
+    if errores and not cambiados:
         return _error("Hay ajustes que no son válidos.", 400, errores=errores)
-    cfg = s.nucleo.cfg
-    cambiados = {}
-    for seccion, campos in limpios.items():
-        for clave, v in campos.items():
-            if cfg[seccion].get(clave) != v:
-                cfg[seccion][clave] = v
-                cambiados.setdefault(seccion, {})[clave] = v
-    if cambiados:
-        guardar(cfg)
-        await s.en_hilo(_efectos, s, cambiados)
-        s.emitir({"t": "config"})
-    return _json({"ok": True, "cambiados": cambiados, "errores": errores, "valores": ajustes.leer(cfg)})
+    return _json({"ok": True, "cambiados": cambiados, "errores": errores, "valores": ajustes.leer(s.nucleo.cfg)})
 
 
-def _efectos(s, cambiados: dict):
-    """Lo que hay que hacer cuando cambian ciertos ajustes."""
-    n = s.nucleo
-    g = cambiados.get("general", {})
-    if "iniciar_con_windows" in g:
-        from ..sistema import inicio_con_windows
-        error = inicio_con_windows(bool(g["iniciar_con_windows"]))
-        if error:
-            n.log(f"⚠ {error}", "aviso")
-    r = cambiados.get("remoto", {})
-    if "activo" in r or "puerto" in r:
-        s.reconfigurar()
-        n.log("📱 Acceso desde otros dispositivos " + ("activado." if s.remoto_activo else "desactivado."))
-    if "tunel" in r or "activo" in r:
-        tunel = s.extras.get("tunel")
-        if tunel:
-            tunel.aplicar()
-    llm = cambiados.get("llm", {})
-    if "motor_integrado" in llm and not llm["motor_integrado"]:
-        from .. import motor
-        motor.devolver_autoarranque(n.log)
-    if set(llm) & {"backend", "url", "modelo", "modelo_texto", "motor_integrado", "api_key"}:
-        threading.Thread(target=n.comprobar_modelo, daemon=True).start()
+async def app_salir(request):
+    """«Cerrar PilotoPC del todo» desde la ventana del PC (también apaga el motor de IA)."""
+    s = _srv(request)
+    if not _es_local(request) or not s.shell:
+        return _error("Solo se puede cerrar desde la ventana del PC.", 403)
+    threading.Timer(0.3, lambda: s.shell.salir(preguntar=False)).start()
+    return _json({"ok": True})
 
 
 # ------------------------------------------------------------------------ modelo de IA ----
@@ -403,6 +376,12 @@ async def dispositivos_codigo(request):
         return _error("Desde un navegador no se pueden vincular otros dispositivos.", 403)
     if not s.remoto_activo:
         return _error("Activa primero «Acceso desde el móvil».", 409, codigo="remoto_off")
+    v = codigo_vinculacion(s, tipo)
+    return _json({"ok": True, **v, "svg": _qr_svg(v["texto"])})
+
+
+def codigo_vinculacion(s, tipo: str = "movil") -> dict:
+    """Crea un código de un solo uso y el texto del QR: «pilotopc://vincular#<datos en base64>»."""
     c = s.dispositivos.nuevo_codigo(tipo)
     datos = {"v": 2, "pc": s.pc["id"], "nombre": socket.gethostname(), "lan": s.urls_lan(),
              "codigo": c["codigo"], "tipo": tipo}
@@ -410,7 +389,7 @@ async def dispositivos_codigo(request):
     if tunel:
         datos.update(tunel.datos_qr())
     texto = "pilotopc://vincular#" + _b64(json.dumps(datos, separators=(",", ":")))
-    return _json({"ok": True, "caduca": c["caduca"], "texto": texto, "svg": _qr_svg(texto), "datos": datos})
+    return {"caduca": c["caduca"], "texto": texto, "datos": datos}
 
 
 async def vincular(request):
@@ -482,6 +461,7 @@ def registrar(app: web.Application):
     r.add_post("/api/minecraft/desconectar", minecraft_desconectar)
     r.add_get("/api/resultados", resultados_lista)
     r.add_get("/api/resultados/{nombre}", resultados_leer)
+    r.add_post("/api/app/salir", app_salir)
     r.add_post("/api/actualizar", actualizar)
     r.add_get("/api/dispositivos", dispositivos_lista)
     r.add_delete("/api/dispositivos/{id}", dispositivos_borrar)

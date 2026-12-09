@@ -35,7 +35,8 @@ class Nucleo:
         self._auto_descarga_hecha = False
         self._ultimo_exito = None
         self.ultimo_resultado: str = ""
-        self.remoto = None
+        self.remoto = None     # 1.x (se quitará con la ventana vieja)
+        self.servidor = None   # 2.0: lo pone el Servidor al crearse
         self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
         self.diagnosticando = False
         self._teclado = None

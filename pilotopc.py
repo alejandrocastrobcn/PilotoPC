@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+import threading
 import time
 
 
@@ -40,31 +41,23 @@ def main():
     p.add_argument("--comprobar", action="store_true", help="comprueba que todo funciona en este PC (🩺)")
     p.add_argument("--remoto", action="store_true", help="arranca solo el control remoto para el móvil")
     p.add_argument("--actualizar", action="store_true", help="busca e instala la última versión desde GitHub")
-    p.add_argument("--minimizado", action="store_true", help="abre la ventana minimizada (al encender el PC)")
+    p.add_argument("--minimizado", action="store_true", help="arranca solo con el icono junto al reloj (al encender el PC)")
+    p.add_argument("--ventana", choices=["webview", "navegador"], help=argparse.SUPPRESS)
     args = p.parse_args()
 
     sin_ventana = args.modo or args.tarea or args.comprobar or args.remoto or args.actualizar
+    from piloto.reparar import revisar
+    if not revisar(con_ventana=not sin_ventana):
+        _no_arranca("Faltan librerías de PilotoPC y no se pudieron instalar (¿sin internet?).\n"
+                    "Conéctate a internet y vuelve a abrir PilotoPC, o ejecuta INSTALAR.bat.")
     if not sin_ventana:
         try:
-            from piloto.gui import main as gui_main
-            gui_main(minimizado=args.minimizado)
+            from piloto.app import main as app_main
+            sys.exit(app_main(minimizado=args.minimizado, ventana=args.ventana))
+        except SystemExit:
+            raise
         except Exception as e:  # con pythonw no hay consola: guardar y avisar
-            import traceback
-            from pathlib import Path
-            carpeta = Path(__file__).resolve().parent / "registros"
-            carpeta.mkdir(exist_ok=True)
-            (carpeta / "errores.log").open("a", encoding="utf-8").write(traceback.format_exc() + "\n")
-            mensaje = (f"PilotoPC no pudo arrancar:\n{e}\n\n¿Has ejecutado INSTALAR.bat?\n"
-                       f"Detalles en registros\\errores.log")
-            print(mensaje)
-            try:
-                import tkinter
-                from tkinter import messagebox
-                tkinter.Tk().withdraw()
-                messagebox.showerror("PilotoPC", mensaje)
-            except Exception:
-                pass
-            sys.exit(1)
+            _no_arranca(f"PilotoPC no pudo arrancar:\n{e}\n\n¿Has ejecutado INSTALAR.bat?")
         return
 
     from piloto.control import activar_dpi
@@ -96,17 +89,7 @@ def main():
     signal.signal(signal.SIGINT, lambda *a: n.detener())
 
     if args.remoto:
-        from piloto.remoto import ServidorRemoto
-        n.remoto = ServidorRemoto(n)
-        n.remoto.iniciar()
-        print(f"Abre en el móvil: {n.remoto.url()}  (PIN {n.cfg['remoto']['pin']}). Ctrl+C para salir.")
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            n.detener()
-            n.remoto.detener()
-            n.desconectar_bot()
+        _solo_remoto(n)
         return
 
     cambios = {}
@@ -134,6 +117,63 @@ def main():
         n.detener()
         n.esperar_fin(10)
     n.desconectar_bot()
+
+
+def _no_arranca(mensaje: str):
+    """Sin consola (pythonw) los errores no se ven: guardarlos y enseñarlos en un cuadro."""
+    import traceback
+    from pathlib import Path
+    carpeta = Path(__file__).resolve().parent / "registros"
+    carpeta.mkdir(exist_ok=True)
+    with (carpeta / "errores.log").open("a", encoding="utf-8") as f:
+        f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + mensaje + "\n" + traceback.format_exc() + "\n")
+    mensaje += "\n\nDetalles en registros\\errores.log"
+    print(mensaje)
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, mensaje, "PilotoPC", 0x10 | 0x40000)
+        except Exception:
+            pass
+    sys.exit(1)
+
+
+def _solo_remoto(n):
+    """PilotoPC sin ventana: solo el servidor, para usarlo desde el móvil u otro PC."""
+    from piloto.servidor import Servidor
+    from piloto.servidor.rutas import codigo_vinculacion
+    if not n.cfg["remoto"].get("activo"):
+        n.cfg["remoto"]["activo"] = True
+        n.guardar_config()
+    n.registro.suscribir(lambda e: print(e.get("texto", "")))
+    s = Servidor(n)
+    s.iniciar()
+    threading.Thread(target=n.comprobar_modelo, daemon=True).start()
+    print(f"PilotoPC {s.presentacion().get('version')} escuchando en el puerto {s.puerto}.")
+    for url in s.urls_lan():
+        print("  En la misma red:", url)
+    if not s.dispositivos.hay_vinculados():
+        v = codigo_vinculacion(s, "movil")
+        print("\nEscanea este código con la app PilotoPC del móvil (caduca en 5 minutos):\n")
+        try:
+            import qrcode
+            qr = qrcode.QRCode(border=1)
+            qr.add_data(v["texto"])
+            qr.print_ascii(invert=True)
+        except Exception:
+            print(v["texto"])
+    print("\nCtrl+C para salir.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    n.detener()
+    n.esperar_fin(8)
+    s.detener()
+    n.desconectar_bot()
+    from piloto import motor
+    motor.parar(print)
 
 
 if __name__ == "__main__":
