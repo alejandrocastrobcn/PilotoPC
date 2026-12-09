@@ -58,6 +58,7 @@
   .login input { text-align: center; font-size: 26px; letter-spacing: .3em; margin: 14px 0; }
   .error { color: #fca5a5; min-height: 20px; font-size: 14px; }
   .pista { color: var(--suave); font-size: 12.5px; margin-top: 6px; }
+  .enlace-app { display: inline-block; margin-top: 18px; color: var(--acento); font-size: 14px; text-decoration: none; }
   .toggle { background: none; border: 1px solid var(--borde); color: var(--texto); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 </style>
 </head>
@@ -70,6 +71,8 @@
     <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······">
     <button class="btn" id="entrar">Entrar</button>
     <p class="error" id="errorLogin"></p>
+    <a class="enlace-app soloApp oculto" href="#" data-cambiar-pc>Conectar con otro PC</a>
+    <a class="enlace-app instalarApp oculto" href="/app.apk">📲 Instalar la app PilotoPC para Android</a>
   </section>
 
   <section id="vistaApp" class="oculto">
@@ -116,6 +119,13 @@
       <h2>Registro</h2>
       <div id="registro"></div>
     </div>
+
+    <div class="tarjeta instalarApp oculto">
+      <h2>App para Android</h2>
+      <div class="pista" style="margin:0 0 10px">Encuentra tu PC sola y se queda en la pantalla de inicio.</div>
+      <a class="btn" style="display:block;text-align:center;text-decoration:none" href="/app.apk">📲 Instalar la app</a>
+    </div>
+    <p style="text-align:center"><a class="enlace-app soloApp oculto" href="#" data-cambiar-pc>Conectar con otro PC</a></p>
   </section>
 </main>
 
@@ -135,7 +145,8 @@
   const $ = (id) => document.getElementById(id);
   let pin = localStorage.getItem('piloto_pin') || '';
   let modo = localStorage.getItem('piloto_modo') || 'navegador';
-  let arranque = null, version = null;
+  let arranque = null, version = null, fallos = 0;
+  const enApp = !!window.PilotoApp;   // dentro de la app de Android
   let ultimoId = 0, ocupado = false, verPantalla = false, temporizador = null, permiteCaptura = true;
 
   // PIN incluido en el QR: ?pin=123456
@@ -219,7 +230,11 @@
         $('tarjetaTareas').classList.toggle('oculto', !datos.tareas.length);
       }
       if (verPantalla && permiteCaptura) $('imgPantalla').src = '/api/captura?pin=' + encodeURIComponent(pin) + '&t=' + Date.now();
-    } catch (e) { $('txtEstado').textContent = 'sin conexión con el PC'; $('punto').className = 'punto'; }
+      fallos = 0;
+    } catch (e) {
+      $('txtEstado').textContent = 'sin conexión con el PC'; $('punto').className = 'punto';
+      if (++fallos === 8 && enApp) PilotoApp.sinConexion();   // ¿ha cambiado el PC de dirección?
+    }
   }
 
   async function ejecutar() {
@@ -253,6 +268,13 @@
   };
   document.querySelectorAll('#modos button').forEach(b => b.onclick = () => { modo = b.dataset.modo; localStorage.setItem('piloto_modo', modo); pintarModo(); });
   pintarModo();
+  document.querySelectorAll('.soloApp').forEach(e => e.classList.toggle('oculto', !enApp));
+  document.querySelectorAll('[data-cambiar-pc]').forEach(e => e.onclick = (ev) => { ev.preventDefault(); PilotoApp.cambiarPC(); });
+  if (!enApp && /Android/i.test(navigator.userAgent)) {
+    fetch('/api/hola').then(r => r.json()).then(h => {
+      if (h.app_android) document.querySelectorAll('.instalarApp').forEach(e => e.classList.remove('oculto'));
+    }).catch(() => {});
+  }
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (pin) entrar();
 })();

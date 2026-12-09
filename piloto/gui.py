@@ -307,9 +307,9 @@ class App(ctk.CTk):
         self.chk_captura_movil.pack(side="left")
         ctk.CTkButton(fila, text="Cambiar PIN", width=100, fg_color="#374151", command=self._nuevo_pin).pack(side="left", padx=10)
         ctk.CTkLabel(t, justify="left", text_color="#9ca3af", font=ctk.CTkFont(size=12),
-                     text="Escanea el QR con la cámara del móvil (entra con el PIN ya puesto). En el navegador del móvil:\n"
-                          "menú ⋮ → «Añadir a pantalla de inicio» y tendrás PilotoPC como una app. Si Windows pregunta,\n"
-                          "permite el acceso en «Redes privadas». Fuera de casa: mira el LEEME (Tailscale)."
+                     text="Escanea el QR con la cámara del móvil (entra con el PIN ya puesto). Android: al final del panel\n"
+                          "pulsa «Instalar la app» (encuentra el PC sola). iPhone: Compartir → «Añadir a pantalla de inicio».\n"
+                          "Si Windows pregunta, permite el acceso en «Redes privadas». Fuera de casa: LEEME (Tailscale)."
                      ).grid(row=3, column=1, sticky="w", pady=(6, 0))
         self.chk_inicio = ctk.CTkCheckBox(t, text="Abrir PilotoPC al encender el PC (minimizado), así el móvil siempre conecta",
                                           command=self._cambiar_inicio_windows)

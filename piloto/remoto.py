@@ -22,6 +22,9 @@ from . import VERSION
 from .util import abrir_mss, imagen_a_jpeg
 
 WEB = Path(__file__).resolve().parent / "web"
+APK = WEB.parent.parent / "movil" / "PilotoPC.apk"            # la app de Android, se actualiza con PilotoPC
+APK_VERSION = APK.with_name("version.json")
+PUERTO_DESCUBRIR = 8766          # UDP: la app del móvil pregunta "¿hay algún PilotoPC?" y respondemos
 ARRANQUE = secrets.token_hex(4)  # cambia cada vez que se abre PilotoPC: el móvil sabe que debe empezar de cero
 
 
@@ -45,6 +48,7 @@ class ServidorRemoto:
         self._fallos = 0
         self._bloqueado_hasta = 0.0
         self._lock = threading.Lock()
+        self._udp: socket.socket | None = None
 
     @property
     def cfg(self):
@@ -73,9 +77,47 @@ class ServidorRemoto:
         self.httpd.daemon_threads = True
         self.hilo = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.hilo.start()
+        self._iniciar_descubrimiento()
         self.nucleo.log(f"📱 Control remoto activo: abre {self.url()} en el móvil (PIN {self.cfg.get('pin')})")
 
+    def presentacion(self) -> dict:
+        """Lo que puede saber cualquiera de la WiFi (sin PIN): que aquí hay un PilotoPC."""
+        datos = {"app": "PilotoPC", "nombre": socket.gethostname(), "version": VERSION,
+                 "puerto": int(self.cfg.get("puerto", 8765))}
+        if APK.is_file():
+            try:
+                datos["app_android"] = json.loads(APK_VERSION.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        return datos
+
+    def _iniciar_descubrimiento(self):
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("0.0.0.0", PUERTO_DESCUBRIR))
+        except OSError:
+            return  # sin descubrimiento automático: el móvil puede escribir la dirección a mano
+        self._udp = s
+
+        def escuchar():
+            while self._udp is s:
+                try:
+                    datos, origen = s.recvfrom(256)
+                except OSError:
+                    return
+                if datos.strip().startswith(b"PILOTOPC?"):
+                    try:
+                        s.sendto(json.dumps(self.presentacion()).encode("utf-8"), origen)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=escuchar, daemon=True).start()
+
     def detener(self):
+        u, self._udp = self._udp, None
+        if u:
+            u.close()
         if self.httpd:
             self.httpd.shutdown()
             self.httpd.server_close()
@@ -112,6 +154,18 @@ class _Manejador(BaseHTTPRequestHandler):
         pass
 
     # ------------------------------------------------------------ util ----
+    def _apk(self):
+        if not APK.is_file():
+            return self._json(404, {"error": "Este PC no tiene la app de Android"})
+        datos = APK.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.android.package-archive")
+        self.send_header("Content-Disposition", 'attachment; filename="PilotoPC.apk"')
+        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(datos)
+
     def _json(self, codigo: int, datos):
         cuerpo = json.dumps(datos, ensure_ascii=False).encode("utf-8")
         self.send_response(codigo)
@@ -164,6 +218,10 @@ class _Manejador(BaseHTTPRequestHandler):
             return self._archivo("index.html")
         if u.path in ("/manifest.webmanifest", "/sw.js", "/icono.svg", "/icono.png"):
             return self._archivo(u.path.lstrip("/"))
+        if u.path in ("/app.apk", "/PilotoPC.apk"):
+            return self._apk()
+        if u.path == "/api/hola":
+            return self._json(200, self.remoto.presentacion())
         if u.path == "/api/estado":
             if not self._auth(q):
                 return

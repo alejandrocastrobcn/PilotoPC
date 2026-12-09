@@ -129,7 +129,15 @@ vuelve al juego en menos de 3 segundos. F12 lo para.
    Si Windows pregunta, permite el acceso en **Redes privadas**.
 2. Escanea el **QR** con la cámara del móvil (el móvil debe estar en la **misma WiFi** que el PC). Entra directamente con
    el PIN. Si lo abres a mano, escribe la dirección que aparece (por ejemplo `http://192.168.1.50:8765`) y el PIN.
-3. En el navegador del móvil: menú **⋮ → Añadir a pantalla de inicio**. Tendrás un icono de PilotoPC como si fuera una app.
+3. **Android: instala la app PilotoPC** (recomendado). Al final del panel pulsa **📲 Instalar la app**, abre el archivo
+   descargado y acepta (la primera vez Android te pedirá permitir instalar apps desde el navegador). También puedes
+   descargarla de https://github.com/alejandrocastrobcn/PilotoPC/raw/main/movil/PilotoPC.apk
+   - **Encuentra tu PC sola** en la WiFi (no hace falta escribir la IP) y lo recuerda; si el PC cambia de IP, lo
+     vuelve a encontrar.
+   - Si escaneas el QR con la cámara, puedes abrirlo directamente con la app.
+   - Cuando haya una versión nueva de la app, tu PC la descarga sola de GitHub y la app te avisa para instalarla.
+   - Pesa menos de 100 KB y solo pide permiso de Internet.
+4. **iPhone** (o si prefieres no instalar nada): en el navegador, **Compartir / menú ⋮ → Añadir a pantalla de inicio**.
 
 PilotoPC **se abre solo (minimizado) al encender el PC**, así el móvil siempre puede conectar. Si no lo quieres, quita
 la casilla *Abrir PilotoPC al encender el PC* en la pestaña Móvil. Si abres el icono estando ya abierto, no se abre
@@ -146,14 +154,16 @@ abre `http://NOMBRE-DE-TU-PC:8765` desde el móvil (o la IP 100.x.x.x que te da 
 cifrada: no hace falta abrir puertos. Con `tailscale serve` tendrás además HTTPS y el panel se podrá instalar como app
 completa.
 
-### Para una futura app nativa
+### API (la usan el panel y la app de Android)
 
-El panel usa una API sencilla que cualquier app (Android, iOS, Flutter…) puede reutilizar. Todas las llamadas llevan la
+El panel usa una API sencilla que cualquier otra app puede reutilizar. Las llamadas con PIN llevan la
 cabecera `X-Pin: <PIN>` (o `?pin=` en la URL):
 
 | Método y ruta | Para qué |
 |---|---|
 | `POST /api/login` `{"pin"}` | Comprobar el PIN |
+| `GET /api/hola` (sin PIN; también por UDP: envía `PILOTOPC?` al puerto 8766) | Nombre del PC, puerto, versión y versión de la app Android |
+| `GET /app.apk` (sin PIN) | Descarga la app de Android |
 | `GET /api/estado?desde=<id>` | ¿Está ocupado?, registro nuevo desde ese id, tareas guardadas, `version` y `arranque` (cambia si PilotoPC se reinicia) |
 | `POST /api/ejecutar` `{"modo","instruccion","repeticiones","intervalo","escuchar"}` | Lanzar una orden |
 | `POST /api/tarea` `{"nombre"}` | Lanzar una tarea guardada |

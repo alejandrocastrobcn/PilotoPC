@@ -1,0 +1,67 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La versión de la app está en movil/version.json (el PC la lee para avisar al móvil de versiones nuevas)
+def versionApp = new groovy.json.JsonSlurper().parse(rootProject.file('../version.json'))
+
+android {
+    namespace 'com.pilotopc.movil'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.pilotopc.movil'
+        minSdk 24
+        targetSdk 35
+        versionCode versionApp.versionCode as int
+        versionName versionApp.versionName as String
+    }
+
+    signingConfigs {
+        // Clave fija para que cada versión nueva se instale encima de la anterior (app de uso personal)
+        pilotopc {
+            storeFile rootProject.file('firma/pilotopc.jks')
+            storePassword 'pilotopc'
+            keyAlias 'pilotopc'
+            keyPassword 'pilotopc'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.pilotopc
+        }
+        debug {
+            signingConfig signingConfigs.pilotopc
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                // Pruebas contra un PilotoPC de verdad (ver movil/probar.sh); sin él, se saltan
+                environment 'PILOTOPC_PRUEBA', System.getenv('PILOTOPC_PRUEBA') ?: ''
+                testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full'; showStandardStreams true }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}
