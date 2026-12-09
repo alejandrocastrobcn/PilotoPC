@@ -143,6 +143,17 @@ Navegador de otro PC
       pantalla completa, subpantallas; si devuelve false la app pasa a segundo plano), `__pilotoAbrir("avisos")`,
       `__pilotoAjustesApp(json)`.
     - Bloqueada (huella pendiente): el lanzador solo puede `desbloquear` (lo demás se ignora) y `config()` da null.
+  - Actividad (`MainActivity`): solo carga la pasarela; cualquier petición a otro sitio se bloquea (403) y los
+    enlaces externos tocados por la persona se abren en el navegador. Tras 1 min en segundo plano se bloquea y
+    pide la huella (API 28+ BiometricPrompt con huella o PIN; antes, el bloqueo de pantalla). Sin bloqueo de
+    pantalla en el móvil no se pide nada.
+  - Llaves de los PCs cifradas con AndroidKeyStore (AES-GCM), fuera de las copias de seguridad.
+  - Enlace `pilotopc://vincular?…` (QR leído con otra cámara): pregunta «¿Vincular con «X»?» antes de nada.
+  - Avisos: servicio en primer plano (`specialUse`) escucha la cita ntfy de cada PC y los muestra como
+    notificación (seguridad con prioridad alta), salvo los del PC que está a la vista. Arranca con el móvil.
+  - «Enviar a mi PC» desde Compartir: solo `content://` de otras apps; subida reanudable en un servicio
+    (`dataSync`) con progreso y Cancelar.
+  - Actualizar: descarga `/app.apk` del PC, comprueba paquete y versión, instala con PackageInstaller.
 
 ## Fases (todas en la rama v2)
 
@@ -156,7 +167,8 @@ Navegador de otro PC
       seguridad (límites, registro), lanzador para otro PC (la huella va con la APK, F6)
 - [x] F5 Extras: avisos (campana + ntfy cifrado), voz (dictado y lectura), archivos (explorador, subidas
       reanudables, enviar al móvil), portapapeles, botones rápidos, programador, macros (PC y pantalla remota)
-- [ ] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos
+- [x] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos, compartir,
+      actualizar (82 pruebas JVM/Robolectric contra un PilotoPC de prueba; lint limpio)
 - [ ] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
 
 ## Cómo se prueba (sin el PC del usuario)
