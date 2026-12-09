@@ -1,0 +1,14 @@
+# Datos personales y archivos locales: nunca se suben
+config.json
+tareas.json
+resultados/
+registros/
+perfil_navegador/
+.copia_seguridad/
+.actualizado.json
+.venv/
+__pycache__/
+*.pyc
+minecraft_bot/node_modules/
+minecraft_bot/cache_auth/
+minecraft_bot/package-lock.json

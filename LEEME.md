@@ -1,0 +1,212 @@
+# PilotoPC: una IA local que maneja tu PC
+
+PilotoPC es un agente de IA que **sigue tus instrucciones y maneja el ordenador por ti**:
+entra en páginas web, rellena cosas, repite tareas las veces que quieras e incluso juega a
+**Minecraft** contigo. Usa un **modelo de IA que corre en tu propio PC** (con tu tarjeta
+gráfica) a través de Ollama, así que **no gasta créditos ni necesita Internet para pensar**.
+
+Tiene tres modos y un control remoto:
+
+| Modo | Qué hace | Cómo "ve" |
+|---|---|---|
+| 🌐 **Navegador** | Abre webs, hace clic, escribe, rellena formularios, copia datos | Lee la página como una lista de botones y campos (rápido y fiable) |
+| 🖥️ **Escritorio** | Usa cualquier programa con ratón y teclado | Mira capturas de pantalla (necesita un modelo con visión) |
+| ⛏️ **Minecraft** | Un **bot entra en tu mundo** y obedece: recoge madera, craftea, te sigue, ataca, te da cosas… También puedes darle órdenes **escribiendo en el chat del juego** | Recibe el estado del juego (inventario, bloques, criaturas cerca) |
+| 📱 **Móvil** | Desde el teléfono (misma WiFi) le das órdenes, ves el registro, ves la pantalla y lo paras | Panel web que se instala como una app |
+
+---
+
+## 1. Requisitos
+
+- Windows 10 u 11 con Internet para la instalación (también funciona en Linux y macOS con los comandos del apartado 10).
+- Tarjeta gráfica con **8 GB de VRAM o más** (NVIDIA recomendada; AMD también funciona con Ollama). Con menos también va, pero más lento.
+- 16 GB de RAM recomendados.
+
+## 2. Instalación (un solo doble clic)
+
+1. Descomprime el zip donde quieras (por ejemplo `D:\PilotoPC`).
+2. Haz **doble clic en `INSTALAR.bat`**. Si Windows dice *"Windows protegió tu PC"*, pulsa **Más información →
+   Ejecutar de todas formas** (sale con cualquier programa descargado). Si pregunta *"¿Quieres permitir que esta
+   aplicación haga cambios?"*, pulsa **Sí**.
+3. Espera. El instalador lo hace todo solo:
+   - instala lo que te falte: **Python**, **Ollama** (el motor de IA) y **Node.js** (para el bot de Minecraft);
+   - prepara la app y el navegador que usa;
+   - **mide la memoria de tu tarjeta gráfica y elige el modelo de IA adecuado** (y lo descarga: varios GB);
+   - crea el icono **PilotoPC** en el Escritorio y en el menú Inicio;
+   - y abre la app.
+4. A partir de ahí, ábrela siempre con el **icono del Escritorio**.
+
+Arriba a la derecha verás **● Listo · qwen3-vl:8b** (o el modelo elegido) en verde. Si Ollama está cerrado, PilotoPC
+lo abre solo; si falta el modelo, lo descarga solo. Si algo fallara al abrir, usa `INICIAR_CON_CONSOLA.bat` para ver
+el error. Si alguna vez quieres reinstalar o reparar, vuelve a ejecutar `INSTALAR.bat` (no borra tus ajustes ni tareas).
+
+## 3. Qué modelo usar según tu gráfica
+
+| VRAM de tu gráfica | Modelo recomendado (Ajustes → Modelo) | Descarga aprox. |
+|---|---|---|
+| 6-8 GB | `qwen3-vl:4b` | ~3,5 GB |
+| 8-12 GB | `qwen3-vl:8b` **(predeterminado)** | ~6 GB |
+| 16 GB | `qwen3-vl:8b` y, para ir más rápido en Navegador/Minecraft, `qwen3:8b` como "modelo solo texto" | ~6 + 5 GB |
+| 24 GB o más | `qwen3-vl:30b` | ~20 GB |
+
+- Puedes probar otros modelos de Ollama con visión (por ejemplo `qwen2.5vl:7b` o `gemma3:12b`). La opción
+  **Coordenadas = auto** ya ajusta el modo correcto para Qwen3-VL (0-1000) y Qwen2.5-VL (píxeles).
+- Si prefieres **LM Studio**, **llama.cpp**, **vLLM** o **Jan**, en Ajustes elige *Servidor = openai* y pon su dirección
+  (LM Studio: `http://localhost:1234`).
+- Un modelo local de 8B es listo pero no tanto como los grandes modelos de pago: si una tarea es larga, **divídela en
+  pasos claros** ("entra en X", "busca Y", "anota Z").
+
+## 4. Cómo se usa
+
+1. Elige la pestaña del modo (Escritorio, Navegador o Minecraft).
+2. Escribe la instrucción, por ejemplo:
+   - *Navegador:* «Entra en YouTube, busca "música lo-fi" y pon el primer vídeo».
+   - *Navegador:* «Entra en https://ejemplo.com/encuesta, responde "Sí" a todo y envíala».
+   - *Escritorio:* «Abre el Bloc de notas y escribe una lista de la compra con 5 cosas».
+   - *Minecraft:* «Consigue 10 troncos, craftea una mesa de trabajo y ven hasta mí».
+3. **Repeticiones**: cuántas veces repetir la tarea (0 = sin fin, hasta que la pares).
+   **Cada … seg.**: espera entre repeticiones (por ejemplo 300 = cada 5 minutos).
+   En el texto puedes usar `{n}` y se cambiará por el número de repetición.
+4. Pulsa **▶ Ejecutar**. Verás en el registro lo que piensa (💭) y lo que hace (▶).
+5. **Para pararlo**: botón **■ Detener**, tecla **F12** (funciona aunque la ventana esté minimizada) o lleva el
+   ratón a la **esquina superior izquierda** de la pantalla (parada de emergencia en el modo Escritorio).
+
+Más cosas útiles:
+
+- **Simular**: muestra lo que haría sin tocar nada. Ideal para probar una instrucción nueva.
+- **Tareas guardadas**: guarda instrucciones que repites a menudo (botón 💾) y cárgalas con un clic. Se guardan en `tareas.json`.
+- **Resultados**: los datos que la IA "anota" (precios, titulares, respuestas…) se guardan en la carpeta `resultados`.
+- **Navegador con tu sesión**: el navegador de PilotoPC tiene su propio perfil. La primera vez inicia sesión a mano en
+  las webs que necesites; las siguientes veces ya estarás dentro.
+- **Modo Escritorio**: la ventana de PilotoPC se minimiza sola para no estorbar. Marca *Guardar lo que ve la IA* si
+  quieres revisar después qué capturas recibió.
+
+## 5. Minecraft
+
+### Opción A: bot en tu mundo (recomendada)
+
+Un jugador extra llamado `PilotoBot` entra en tu partida. Tú sigues jugando normal y le das órdenes.
+
+1. Abre tu mundo y pulsa **Esc → Abrir en LAN → Iniciar mundo en LAN**.
+2. En PilotoPC, pestaña ⛏️ Minecraft, escribe **tu nombre** del juego en "Tu nombre" (así solo te obedece a ti).
+   No hace falta copiar el puerto: PilotoPC **encuentra tu mundo LAN solo** al pulsar Ejecutar.
+3. Deja marcada **Escuchar órdenes del chat** y pulsa **▶ Ejecutar** (la instrucción puede ir vacía).
+4. En el juego, abre el chat (**T**) y escribe órdenes empezando por `bot`:
+   - `bot ven aquí` · `bot sígueme` · `bot para`
+   - `bot trae 10 troncos` · `bot hazme un pico de piedra` · `bot mata a ese zombi`
+   - `bot guarda todo en el cofre` · `bot dame la mesa de trabajo`
+
+   También le puedes mandar un mensaje privado: `/msg PilotoBot ven aquí`.
+
+**Importante sobre "Abrir en LAN":** en el Minecraft normal, los mundos en LAN exigen cuentas oficiales, así que el
+bot (que usa cuenta *offline*) puede ser expulsado con "Failed to verify username". Soluciones, de más fácil a menos:
+
+- Instala un mod que permita desactivar el "modo online" al abrir en LAN, por ejemplo **LAN World Plug-n-Play**
+  (Fabric/Forge) o **Custom LAN** (Fabric), y desactiva *Online Mode* al abrir el mundo.
+- O crea un **servidor local** (vanilla, Paper o Fabric) con `online-mode=false` en `server.properties`, entra tú
+  en `localhost` y pon en PilotoPC *Servidor = localhost* y *Puerto = 25565*.
+- O usa una **segunda cuenta** de Minecraft para el bot: elige *Cuenta = microsoft* y, al conectar, sigue el enlace y
+  el código que aparecen en el registro.
+
+**Versiones:** el bot usa *mineflayer*, que a fecha de esta versión funciona con Minecraft Java **1.8 a 1.21.11 y 26.1**.
+La versión se detecta sola ("auto"). Si tu juego es más nuevo, actualiza el bot con `npm update` dentro de la carpeta
+`minecraft_bot` o juega en una versión soportada. **No funciona en Minecraft Bedrock**.
+
+Lo que sabe hacer el bot: ir a coordenadas o hasta ti, seguirte, recolectar bloques (madera, piedra, menas…),
+picar, colocar bloques, craftear (usa o coloca una mesa de trabajo), fundir en horno, equiparse, atacar, comer,
+darte objetos, guardar/sacar de cofres, dormir y hablar por el chat. La IA combina esas acciones para cumplir
+órdenes más grandes ("hazme un pico de hierro" → madera → pico de madera → piedra → horno → hierro…).
+
+### Opción B: controlar tu propio personaje (experimental)
+
+Elige **Controlar mi personaje (pantalla)**. La IA mira la pantalla y pulsa teclas y mueve el ratón como tú. Es más
+lento y menos preciso que el bot, pero no necesita LAN ni mods. Pon Minecraft en **modo ventana**, pulsa Ejecutar y
+vuelve al juego en menos de 3 segundos. F12 lo para.
+
+## 6. Controlarlo desde el móvil
+
+1. En la pestaña **📱 Móvil** activa *Permitir controlar PilotoPC desde el móvil*.
+   Si Windows pregunta, permite el acceso en **Redes privadas**.
+2. Escanea el **QR** con la cámara del móvil (el móvil debe estar en la **misma WiFi** que el PC). Entra directamente con
+   el PIN. Si lo abres a mano, escribe la dirección que aparece (por ejemplo `http://192.168.1.50:8765`) y el PIN.
+3. En el navegador del móvil: menú **⋮ → Añadir a pantalla de inicio**. Tendrás un icono de PilotoPC como si fuera una app.
+
+Desde el móvil puedes enviar órdenes en cualquier modo, lanzar tareas guardadas, ver el registro en directo, **ver la
+pantalla del PC** y **detenerlo**.
+
+**Seguridad:** solo funciona mientras el interruptor esté activado. Pide PIN (6 cifras; tras 5 fallos se bloquea un
+minuto) y puedes cambiarlo con *Cambiar PIN*. No abras el puerto en el router.
+
+**Fuera de casa (datos móviles):** instala **Tailscale** (gratis) en el PC y en el móvil con la misma cuenta. Después
+abre `http://NOMBRE-DE-TU-PC:8765` desde el móvil (o la IP 100.x.x.x que te da Tailscale). Es una red privada
+cifrada: no hace falta abrir puertos. Con `tailscale serve` tendrás además HTTPS y el panel se podrá instalar como app
+completa.
+
+### Para una futura app nativa
+
+El panel usa una API sencilla que cualquier app (Android, iOS, Flutter…) puede reutilizar. Todas las llamadas llevan la
+cabecera `X-Pin: <PIN>` (o `?pin=` en la URL):
+
+| Método y ruta | Para qué |
+|---|---|
+| `POST /api/login` `{"pin"}` | Comprobar el PIN |
+| `GET /api/estado?desde=<id>` | ¿Está ocupado?, registro nuevo desde ese id, tareas guardadas |
+| `POST /api/ejecutar` `{"modo","instruccion","repeticiones","intervalo","escuchar"}` | Lanzar una orden |
+| `POST /api/tarea` `{"nombre"}` | Lanzar una tarea guardada |
+| `POST /api/detener` | Parar |
+| `GET /api/captura` | Captura de la pantalla del PC (JPEG) |
+
+## 7. Actualizaciones automáticas
+
+PilotoPC se actualiza solo desde el repositorio de GitHub `alejandrocastrobcn/PilotoPC` (ya viene configurado):
+
+1. No tienes que hacer nada. Si algún día cambias de repositorio, cámbialo en **⚙ Ajustes → Actualizaciones**.
+2. Cada vez que abras la app, si hay una versión nueva en GitHub, se descarga, se instala y PilotoPC se reinicia solo.
+   Verás en el registro: «PilotoPC se ha actualizado de la versión X a la Y».
+3. **Nunca se tocan tus datos**: ajustes, tareas, resultados, registros, sesiones del navegador ni el modelo de IA.
+   Antes de cambiar nada se guarda una copia de los archivos anteriores en `.copia_seguridad` (las 5 últimas).
+
+También puedes forzarlo con el botón **Buscar actualizaciones** de Ajustes, o desactivar *Automáticas* si prefieres
+decidir tú. El repositorio debe ser **público** para que la app pueda descargar sin contraseña (el código no contiene
+nada tuyo: tus datos se quedan en tu PC).
+
+## 8. Problemas frecuentes
+
+| Problema | Solución |
+|---|---|
+| "Ollama no responde" | PilotoPC intenta abrirlo solo. Si no puede, vuelve a ejecutar `INSTALAR.bat` o abre "Ollama" desde el menú Inicio y pulsa ↻. |
+| Va muy lento | Usa un modelo más pequeño (`qwen3-vl:4b`), baja *Ancho de la captura* a 1024 o pon un *modelo solo texto* para Navegador/Minecraft. Cierra juegos que ocupen la gráfica. |
+| En Escritorio hace clic en sitios equivocados | Prueba *Coordenadas* = `norm1000` o `pixel` en Ajustes, activa *Cuadrícula*, o usa el modo Navegador si es una web. |
+| El modelo "se lía" | Escribe instrucciones más concretas y por pasos. Sube *Máx. pasos* si se queda a medias. |
+| El bot no entra en el mundo | Mira el registro: "ECONNREFUSED" = puerto mal o mundo no abierto en LAN; "Failed to verify username" = mira el apartado 5. |
+| El bot no obedece al chat | Revisa que "Tu nombre" sea exactamente tu nick y que empieces con el prefijo (`bot ...`). |
+| El móvil no conecta | Misma WiFi, interruptor activado, y permite Python en el Firewall de Windows (Redes privadas). |
+| Error al abrir la app | Abre `INICIAR_CON_CONSOLA.bat` y mira `registros\errores.log`. |
+
+## 9. Archivos y carpetas
+
+- `config.json`: tus ajustes (se crea solo). `tareas.json`: tus tareas guardadas.
+- `resultados/`: datos obtenidos en cada ejecución. `registros/`: historial diario y errores.
+- `perfil_navegador/`: cookies y sesiones del navegador de PilotoPC (**no lo compartas**).
+- `minecraft_bot/`: el bot de Minecraft (Node.js).
+
+## 10. Línea de comandos (opcional)
+
+```bat
+.venv\Scripts\python pilotopc.py --comprobar
+.venv\Scripts\python pilotopc.py --modo navegador -i "Busca el tiempo en Madrid y anótalo"
+.venv\Scripts\python pilotopc.py --modo escritorio -i "Abre la calculadora" --repetir 3 --intervalo 10
+.venv\Scripts\python pilotopc.py --tarea "Ejemplo · Buscar el tiempo"
+.venv\Scripts\python pilotopc.py --modo minecraft --escuchar
+.venv\Scripts\python pilotopc.py --remoto        (solo el control desde el móvil, sin ventana)
+.venv\Scripts\python pilotopc.py --actualizar    (busca e instala la última versión de GitHub)
+```
+
+En Linux/macOS: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m playwright install chromium`,
+`cd minecraft_bot && npm install`, y luego `.venv/bin/python pilotopc.py`.
+
+## 11. Úsalo con cabeza
+
+PilotoPC hace lo que le pides con **tu** ratón, **tu** teclado y **tus** sesiones. Prueba las tareas nuevas con
+*Simular* o vigilándolas la primera vez, no le pidas que compre o borre cosas sin supervisión, y respeta las normas de
+las webs y servidores que uses (muchas webs y servidores prohíben bots y automatizaciones).

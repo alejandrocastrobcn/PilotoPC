@@ -1,0 +1,5 @@
+# Mantener los finales de línea de Windows (CRLF) y el BOM tal cual
+*.bat -text
+*.ps1 -text
+*.ico binary
+*.png binary
