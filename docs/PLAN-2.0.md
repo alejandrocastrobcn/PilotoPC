@@ -116,6 +116,19 @@ Navegador de otro PC
   - Programador: `/api/programas` (máx. 100); cuándo: `una_vez`, `diario`, `semanal` (0 = lunes), `cada`
     (5–10080 min, con horario opcional), `al_iniciar`; si el PC estaba apagado (>15 min tarde) se salta salvo
     `recuperar`; si está ocupado, reintenta 30 min.
+- App Android (F6), Java sin Android en `movil/android/.../nucleo/` (probado en la JVM contra un PilotoPC real):
+  - Pasarela: proxy en `127.0.0.1:47613` (o el siguiente libre); la WebView carga de ahí la interfaz del PC
+    (contexto seguro y mismo origen → WebCodecs, portapapeles, WS sin CORS). Galleta secreta HttpOnly
+    `pilotopc_pasarela`; reescribe Host/Origin; `/_app/` = lanzador de la app (assets); sin PC elegido `/` → 302
+    `/_app/` y `/api` → 503 `sin_pc`; si no llega al PC → 502 `sin_conexion` y avisa al Controlador.
+  - Controlador: fases del lanzador `bloqueado · vincular · manual · vinculando · lista · buscando · error ·
+    conectado`. Busca por WiFi (última IP, IPs del QR, UDP `PILOTOPC?` con id del PC), luego la cita (IP nueva o
+    túnel) y comprueba la llave (`GET /api/sesion`). Al perder el camino busca otro sin sacar a nadie de la
+    interfaz (3 intentos; luego lo explica en el lanzador y reintenta solo). Con Internet y WiFi mira cada minuto
+    si ya llega por la WiFi (salvo con la pantalla remota abierta).
+  - `GET /api/movil/cita` (solo móviles vinculados): `{pc, lan, tun, cita}` para ponerse al día tras entrar
+    (vinculado con el código corto o la cita renovada al «Desvincular todos»).
+  - Vincular sin cámara: el lanzador busca PilotoPC en la WiFi (UDP) y canjea el código corto «ABCD-EFGH».
   - Puente Android (F6): `PilotoApp.descargar(url, nombre)`, `escuchar(id)` → `window.__pilotoVoz(id, tipo,
     texto)`, `pararEscucha()`, `hablar(texto)`, `callar()`, `copiar(texto)`, `escanear()` → `__pilotoQR`.
 

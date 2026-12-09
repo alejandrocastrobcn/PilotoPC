@@ -447,6 +447,17 @@ async def seguridad(request):
     return _json({"eventos": s.seguridad.lista()})
 
 
+async def movil_cita(request):
+    """Para la app del móvil (ya vinculada): cómo encontrar este PC desde fuera (la cita) y en la WiFi.
+    Así se pone al día si se vinculó con el código corto o si el PC cambió la clave de la cita."""
+    s = _srv(request)
+    if request["quien"]["tipo"] != "movil":
+        return _error("Solo para la app del móvil.", 403)
+    tunel = s.extras.get("tunel")
+    datos = tunel.datos_qr() if tunel else {"tun": None, "cita": None}
+    return _json({"pc": {"id": s.pc["id"], "nombre": socket.gethostname()}, "lan": s.urls_lan(), **datos})
+
+
 async def tunel_reiniciar(request):
     s = _srv(request)
     if request["quien"]["tipo"] == "navegador":
@@ -596,6 +607,7 @@ def registrar(app: web.Application):
     r.add_post("/api/vincular", vincular)
     r.add_get("/api/seguridad", seguridad)
     r.add_post("/api/tunel/reiniciar", tunel_reiniciar)
+    r.add_get("/api/movil/cita", movil_cita)
     r.add_post("/api/lanzador", lanzador)
     r.add_get("/api/sesion", sesion)
     r.add_post("/api/sesion/pin", sesion_pin)

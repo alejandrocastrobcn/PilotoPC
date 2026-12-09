@@ -63,7 +63,7 @@ public class IntegracionTest {
     }
 
     /** El túnel de imitación tiene un certificado propio: confiar en ese (y solo en ese). */
-    private static void confiarEnElTunel(String tunel) throws Exception {
+    static javax.net.ssl.SSLSocketFactory confiarEnElTunel(String tunel) throws Exception {
         URL u = new URL(tunel);
         SSLContext todo = SSLContext.getInstance("TLS");
         todo.init(null, new TrustManager[]{new X509TrustManager() {
@@ -88,6 +88,7 @@ public class IntegracionTest {
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(null, tmf.getTrustManagers(), null);
         HttpsURLConnection.setDefaultSSLSocketFactory(ctx.getSocketFactory());
+        return ctx.getSocketFactory();
     }
 
     private static Http.Respuesta comoPc(String metodo, String ruta, JSONObject cuerpo) throws IOException {

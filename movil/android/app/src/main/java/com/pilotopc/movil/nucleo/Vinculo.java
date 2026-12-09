@@ -73,6 +73,11 @@ public final class Vinculo {
                 Cita.de(d.optJSONObject("cita")));
     }
 
+    /** Vinculación a mano (código corto en un PC de la WiFi). */
+    static Vinculo manual(String pc, String nombre, String codigo, String base) {
+        return new Vinculo(pc, nombre, codigo, java.util.Collections.singletonList(sinBarra(base)), null, null);
+    }
+
     static String sinBarra(String u) {
         return u.replaceAll("/+$", "");
     }

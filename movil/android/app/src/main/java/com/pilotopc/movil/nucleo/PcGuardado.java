@@ -13,7 +13,8 @@ public final class PcGuardado {
     public String nombre;
     public final String token;
     public final String dispositivo;
-    public final Cita cita;
+    /** Cómo encontrarlo desde fuera (puede faltar si se vinculó con el código corto y aún no se puso al día). */
+    public Cita cita;
     /** Direcciones de la WiFi que dio el PC la última vez («http://192.168.1.20:8765/»). */
     public List<String> lan;
     /** Dirección del túnel que dio el PC la última vez (cambia en cada arranque) o null. */

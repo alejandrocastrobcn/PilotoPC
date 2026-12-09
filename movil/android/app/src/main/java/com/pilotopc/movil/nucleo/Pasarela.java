@@ -170,6 +170,7 @@ public final class Pasarela implements Closeable {
     private volatile Destino destino;
     private volatile boolean cerrada;
     private final AtomicInteger conexionesArriba = new AtomicInteger();
+    private final AtomicInteger tuberias = new AtomicInteger();
 
     /**
      * @param puertoPreferido se prueba este y los 9 siguientes (para que la dirección, y con ella lo que la
@@ -231,6 +232,11 @@ public final class Pasarela implements Closeable {
 
     public Destino destino() {
         return destino;
+    }
+
+    /** WebSockets abiertos ahora (eventos, pantalla, sonido…). */
+    public int tuberiasAbiertas() {
+        return tuberias.get();
     }
 
     /** Cuántas conexiones al PC se han abierto desde el principio (para diagnóstico y pruebas). */
@@ -644,6 +650,15 @@ public final class Pasarela implements Closeable {
     }
 
     private void tuberia(Socket cliente, InputStream ci, OutputStream co, Socket arriba, InputStream ai, OutputStream ao) {
+        tuberias.incrementAndGet();
+        try {
+            tuberiaDentro(cliente, ci, co, arriba, ai, ao);
+        } finally {
+            tuberias.decrementAndGet();
+        }
+    }
+
+    private void tuberiaDentro(Socket cliente, InputStream ci, OutputStream co, Socket arriba, InputStream ai, OutputStream ao) {
         Thread subida = new Thread(() -> {
             try {
                 copiarTodo(ci, ao);

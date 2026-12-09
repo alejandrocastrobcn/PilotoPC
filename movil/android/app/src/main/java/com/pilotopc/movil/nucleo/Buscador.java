@@ -248,6 +248,10 @@ public final class Buscador {
                     ? "Activa en el PC «Acceso desde el móvil» y vuelve a generar el código."
                     : "No llego al PC. Conecta el móvil a la misma WiFi que el PC (o activa en el PC «Desde cualquier red») y prueba otra vez.");
         }
+        return canjear(v, base, internet, nombreMovil, modelo);
+    }
+
+    private PcGuardado canjear(Vinculo v, String base, boolean internet, String nombreMovil, String modelo) throws Fallo {
         JSONObject cuerpo = new JSONObject();
         try {
             cuerpo.put("codigo", v.codigo).put("nombre", nombreMovil).put("modelo", modelo).put("recordar", true);
@@ -277,6 +281,18 @@ public final class Buscador {
         p.ultimoUso = System.currentTimeMillis();
         registro.log("Vinculado con «" + nombre + "» " + (internet ? "por Internet" : "por la WiFi"));
         return p;
+    }
+
+    /** Sin cámara: canjea el código corto («ABCD-EFGH») en un PC encontrado en la WiFi. Sin cita hasta ponerse al día. */
+    public PcGuardado vincularCodigo(String base, String pc, String nombrePc, String codigo, String nombreMovil, String modelo)
+            throws Fallo {
+        String limpio = codigo == null ? "" : codigo.trim();
+        if (limpio.replaceAll("[^A-Za-z0-9]", "").length() != 8) {
+            throw new Fallo("codigo", "El código tiene 8 letras y números, como «ABCD-EFGH».");
+        }
+        if (!esElPc(base, pc, msWifi)) throw new Fallo("no_responde", "Ese PC ya no responde en la WiFi. Vuelve a buscar.");
+        Vinculo v = Vinculo.manual(pc, nombrePc, limpio, base);
+        return canjear(v, base, false, nombreMovil, modelo);
     }
 
     // ------------------------------------------------------------------- utilidades ----
