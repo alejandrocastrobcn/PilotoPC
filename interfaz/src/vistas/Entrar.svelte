@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Link, KeyRound, WifiOff, PowerOff, RefreshCw, LogOut, MonitorX, Delete, ExternalLink } from '@lucide/svelte';
+  import { Link, KeyRound, WifiOff, PowerOff, RefreshCw, LogOut, MonitorX, Delete, ExternalLink, Smartphone, Download } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import Interruptor from '../lib/ui/Interruptor.svelte';
   import { tienda } from '../lib/tienda.svelte';
@@ -64,6 +64,21 @@
     }
   });
 
+  // ---- La app de Android 1.x (abría esta página en su WebView) y móviles Android en la WiFi ----
+  const appAntigua = /PilotoPCApp\/1\./.test(navigator.userAgent);
+  const enAndroid = /Android/.test(navigator.userAgent) && !conexion.android;
+  /** Versión de la app que ofrece este PC (solo se anuncia en la WiFi: por Internet no hay descarga). */
+  let apk = $state<string | null>(null);
+  let conCodigo = $state(!appAntigua);
+  onMount(() => {
+    if (!enAndroid) return;
+    fetch('/api/hola', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { apk = d?.app_android?.versionName ?? null; })
+      .catch(() => {});
+  });
+  const descargarApp = () => { location.href = '/app.apk'; };
+
   // ---- PIN ----
   let pin = $state('');
   let errorPin = $state<string | null>(null);
@@ -115,6 +130,28 @@
     {#if tienda.fase === 'cargando'}
       <p class="secundario centro cargando">Conectando…</p>
 
+    {:else if tienda.fase === 'entrar' && !conCodigo}
+      <div class="columna centro">
+        <div class="titulo">
+          <span class="icono"><Smartphone size={20} /></span>
+          <h2>Tu PC ya tiene PilotoPC 2.0</h2>
+          <p class="secundario">
+            Instala la app nueva del móvil: entra en tu PC <strong>desde cualquier red</strong>, con tu <strong>huella</strong>,
+            y puedes ver y manejar su pantalla.
+          </p>
+        </div>
+        <ol class="pasos">
+          <li>Descárgala e instálala (se pone encima de esta).</li>
+          <li>Ábrela y escanea el código QR que te enseña el PC en <strong>Dispositivos › Vincular un móvil</strong>.</li>
+        </ol>
+        {#if apk}
+          <Boton variante="primario" tam="l" ancho icono={Download} onclick={descargarApp}>Descargar la app {apk}</Boton>
+        {:else}
+          <p class="terciario diminuto">Pídesela al PC: PilotoPC › Dispositivos › Vincular un móvil.</p>
+        {/if}
+        <button class="enlace" onclick={() => (conCodigo = true)}><Link size={14} /> Prefiero vincular esta app con un código</button>
+      </div>
+
     {:else if tienda.fase === 'entrar'}
       <form onsubmit={vincular} class="columna">
         <div class="titulo">
@@ -142,6 +179,11 @@
         <p class="terciario diminuto centro">El código sirve una sola vez y caduca a los 5 minutos.</p>
         {#if lanzador}
           <a class="enlace centrado" href={lanzador}><ExternalLink size={14} /> Volver al lanzador y escanear con el móvil</a>
+        {/if}
+        {#if apk && !appAntigua}
+          <button type="button" class="enlace centrado" onclick={descargarApp}>
+            <Smartphone size={14} /> ¿Es tu móvil? Usa la app PilotoPC
+          </button>
         {/if}
       </form>
 
@@ -264,6 +306,12 @@
   }
   .enlace:hover { color: var(--texto); background: var(--superficie-2); }
   .enlace.centrado { align-self: center; text-decoration: none; }
+  .pasos {
+    margin: 0; padding: 14px 16px 14px 34px; border-radius: var(--radio); background: var(--superficie-2);
+    border: 1px solid var(--borde); text-align: left; font-size: 14px; line-height: 1.5; color: var(--texto-2);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .pasos strong { color: var(--texto); font-weight: 600; }
   .recordar {
     display: flex; align-items: center; gap: 14px; justify-content: space-between; padding: 12px 14px;
     border-radius: var(--radio); background: var(--superficie-2); border: 1px solid var(--borde);
