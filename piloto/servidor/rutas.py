@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import socket
 import sys
@@ -254,6 +255,40 @@ async def app_salir(request):
     return _json({"ok": True})
 
 
+async def pin_nuevo(request):
+    """Cambia el PIN que piden los navegadores de otros PC (solo desde la ventana del PC)."""
+    s = _srv(request)
+    if not _es_local(request):
+        return _error("El PIN solo se puede cambiar desde la ventana del PC.", 403)
+    import secrets
+    pin = f"{secrets.randbelow(10**6):06d}"
+    s.nucleo.cfg["remoto"]["pin"] = pin
+    s.nucleo.guardar_config()
+    s.nucleo.log("🔐 PIN para navegadores cambiado.")
+    return _json({"ok": True, "pin": pin})
+
+
+async def abrir_carpeta(request):
+    """Abre en el Explorador la carpeta de resultados o de registros (solo en el PC)."""
+    if not _es_local(request):
+        return _error("Solo desde la ventana del PC.", 403)
+    d = await _cuerpo(request)
+    carpeta = {"resultados": CARPETA_RESULTADOS, "registros": CARPETA_REGISTROS}.get(str(d.get("que")))
+    if carpeta is None:
+        return _error("Carpeta desconocida.")
+    carpeta.mkdir(parents=True, exist_ok=True)
+    import subprocess
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(str(carpeta))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open" if sys.platform != "darwin" else "open", str(carpeta)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        return _error(f"No pude abrir la carpeta: {e}", 500)
+    return _json({"ok": True})
+
+
 # ------------------------------------------------------------------------ modelo de IA ----
 async def modelos(request):
     n = _srv(request).nucleo
@@ -389,7 +424,7 @@ def codigo_vinculacion(s, tipo: str = "movil") -> dict:
     if tunel:
         datos.update(tunel.datos_qr())
     texto = "pilotopc://vincular#" + _b64(json.dumps(datos, separators=(",", ":")))
-    return {"caduca": c["caduca"], "texto": texto, "datos": datos}
+    return {"caduca": c["caduca"], "texto": texto, "datos": datos, "corto": c["corto"]}
 
 
 async def vincular(request):
@@ -462,6 +497,8 @@ def registrar(app: web.Application):
     r.add_get("/api/resultados", resultados_lista)
     r.add_get("/api/resultados/{nombre}", resultados_leer)
     r.add_post("/api/app/salir", app_salir)
+    r.add_post("/api/pin/nuevo", pin_nuevo)
+    r.add_post("/api/abrir", abrir_carpeta)
     r.add_post("/api/actualizar", actualizar)
     r.add_get("/api/dispositivos", dispositivos_lista)
     r.add_delete("/api/dispositivos/{id}", dispositivos_borrar)

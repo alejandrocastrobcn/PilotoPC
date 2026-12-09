@@ -37,6 +37,7 @@ class Nucleo:
         self.ultimo_resultado: str = ""
         self.remoto = None     # 1.x (se quitará con la ventana vieja)
         self.servidor = None   # 2.0: lo pone el Servidor al crearse
+        self.progreso: dict = {}   # paso actual de la tarea en marcha (para la interfaz)
         self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
         self.diagnosticando = False
         self._teclado = None
@@ -79,6 +80,7 @@ class Nucleo:
             "bloqueo": self.bloqueo,
             "ultimo_resultado": self.ultimo_resultado,
             "ultimo_exito": self._ultimo_exito,
+            "progreso": self.progreso if self.trabajo else None,
         }
 
     # ------------------------------------------------------------ modelo de IA ----
@@ -115,13 +117,21 @@ class Nucleo:
             cliente = self.cliente_llm()
             for m in modelos:
                 self.log(f"⬇ Descargando {m} (puede tardar varios minutos)…")
-                cliente.descargar_modelo(m)
+                ultimo = [-1]
+
+                def avance(pct, total, m=m, ultimo=ultimo):
+                    if pct != ultimo[0]:
+                        ultimo[0] = pct
+                        self.estado_modelo = {**self.estado_modelo, "progreso": {"modelo": m, "pct": pct,
+                                                                                 "gb": round(total / 1e9, 1)}}
+                        self.emitir({"t": "modelo", **self.estado_modelo})
+                cliente.descargar_modelo(m, al_avance=avance)
             self.log("✅ Modelo descargado.", "resultado")
         except ErrorLLM as e:
             ok = False
             self.log(f"❌ {e}", "error")
         finally:
-            self.estado_modelo = {**self.estado_modelo, "descargando": False}
+            self.estado_modelo = {**self.estado_modelo, "descargando": False, "progreso": None}
         self.comprobar_modelo(auto_descargar=False)
         return ok
 
@@ -368,6 +378,7 @@ class Nucleo:
                 self._autodetectar_lan()
             llm = self.cliente_llm()
             agente = self._crear_agente(trabajo, llm)
+            agente.al_paso = self._progreso_paso
             self.log(f"══ {MODOS[modo]} · modelo {llm.modelo_para(agente.usa_vision)} · para detener: {tecla}"
                      + (" · SIMULACIÓN" if trabajo.get("simular") else ""), "titulo")
             agente.preparar()
@@ -421,13 +432,23 @@ class Nucleo:
             self.log("══ Fin", "titulo")
             fin = {"t": "fin_tarea", "modo": modo, "instruccion": str(trabajo.get("instruccion", ""))[:200],
                    "ok": self._ultimo_exito, "resumen": self.ultimo_resultado,
-                   "detenido": self.parar.is_set(), "segundos": round(time.time() - trabajo.get("inicio", time.time()))}
+                   "detenido": self.parar.is_set(), "segundos": round(time.time() - trabajo.get("inicio", time.time())),
+                   "archivo": archivo_res.name if hubo_resultados and archivo_res.exists() else None}
             self.trabajo = None
+            self.progreso = {}
             self._avisar(False)
             self.emitir(fin)
 
+    def _progreso_paso(self, datos: dict):
+        """Cada paso del agente (mirando → pensando → actuando), para la barra de progreso de la interfaz."""
+        # se conserva la última acción y el último pensamiento mientras la IA piensa el paso siguiente
+        self.progreso = {**self.progreso, **datos, "ts": time.time()}
+        self.emitir({"t": "paso", **self.progreso})
+
     def _una_vez(self, agente, instruccion, max_pasos, i, total, archivo_res, contexto="", titulo="Repetición"):
         etiqueta = f"{i}/{total if total > 0 else '∞'}" if titulo == "Repetición" else f"#{i}"
+        self.progreso = {"repeticion": i, "total": total, "escuchando": titulo != "Repetición"}
+        self.emitir({"t": "paso", **self.progreso})
         self.log(f"▶▶ {titulo} {etiqueta}: {instruccion[:120]}", "titulo")
         try:
             res = agente.ejecutar_tarea(instruccion, max_pasos=max_pasos, contexto=contexto)

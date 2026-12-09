@@ -1,0 +1,189 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square } from '@lucide/svelte';
+  import { tienda } from './tienda.svelte';
+  import { rutas } from './rutas.svelte';
+  import Logo from './Logo.svelte';
+  import Punto from './ui/Punto.svelte';
+  import { post } from './api';
+
+  let { children }: { children: Snippet } = $props();
+
+  const remoto = $derived(!tienda.esLocal);
+  const entradas = $derived([
+    { id: 'inicio', etiqueta: 'Inicio', icono: House },
+    ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
+    { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
+    { id: 'resultados', etiqueta: 'Resultados', icono: ScrollText },
+    { id: 'dispositivos', etiqueta: 'Dispositivos', icono: Smartphone },
+    { id: 'ajustes', etiqueta: 'Ajustes', icono: Settings },
+  ]);
+  const inferior = $derived([
+    { id: 'inicio', etiqueta: 'Inicio', icono: House },
+    ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
+    { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
+    { id: 'resultados', etiqueta: 'Resultados', icono: ScrollText },
+    { id: 'mas', etiqueta: 'Más', icono: Ellipsis },
+  ]);
+  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico'].includes(rutas.seccion));
+
+  const m = $derived(tienda.estado.modelo);
+  const estadoModelo = $derived(m.descargando ? 'aviso' : m.ok === true ? 'ok' : m.ok === false ? 'error' : 'apagado');
+  const p = $derived(tienda.estado.progreso);
+  const fase = $derived(p?.fase === 'pensando' ? 'Pensando' : p?.fase === 'actuando' ? 'Actuando' : p?.fase === 'mirando' ? 'Mirando' : 'Preparando');
+</script>
+
+<div class="marco" class:pantalla-completa={rutas.seccion === 'pantalla'}>
+  <aside class="lateral solo-escritorio">
+    <a class="marca" href="#/inicio" aria-label="PilotoPC, inicio">
+      <Logo tam={30} />
+      <span>PilotoPC</span>
+    </a>
+    <nav aria-label="Secciones">
+      {#each entradas as e (e.id)}
+        {@const Icono = e.icono}
+        <a href="#/{e.id}" class:activa={rutas.seccion === e.id} aria-current={rutas.seccion === e.id ? 'page' : undefined}>
+          <Icono size={18} strokeWidth={2} />
+          <span>{e.etiqueta}</span>
+          {#if e.id === 'inicio' && tienda.ocupado}<Punto estado="activo" latido />{/if}
+        </a>
+      {/each}
+    </nav>
+    <div class="pie-lateral">
+      <a class="estado-ia" href="#/ajustes/ia" title={m.texto}>
+        <Punto estado={estadoModelo} latido={m.descargando || m.ok === null} />
+        <div>
+          <span class="nombre">{m.nombre || 'Modelo de IA'}</span>
+          <span class="detalle">{m.descargando ? 'Descargando…' : m.ok ? 'Lista' : m.ok === false ? 'No disponible' : 'Comprobando…'}</span>
+        </div>
+      </a>
+      <div class="version terciario">
+        {#if remoto}
+          <Punto estado={tienda.conectado ? 'ok' : 'aviso'} latido={!tienda.conectado} />
+          {tienda.conectado ? `Conectado a ${tienda.pc?.nombre ?? 'tu PC'}` : 'Reconectando…'}
+        {:else}
+          PilotoPC {tienda.version}
+        {/if}
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    {#if !tienda.conectado && tienda.fase === 'lista'}
+      <div class="sin-conexion" role="status"><Punto estado="aviso" latido /> Reconectando con el PC…</div>
+    {/if}
+    {@render children()}
+  </main>
+
+  {#if tienda.ocupado && rutas.seccion !== 'inicio'}
+    <div class="trabajando" role="status">
+      <a href="#/inicio" class="info">
+        <span class="anillo"></span>
+        <span class="texto">
+          <strong>{tienda.estado.trabajo?.instruccion || 'Trabajando…'}</strong>
+          <span>{p?.paso ? `Paso ${p.paso}${p.max ? ` de ${p.max}` : ''} · ${fase}` : 'Preparando…'}</span>
+        </span>
+      </a>
+      <button class="parar" onclick={() => post('/api/detener')} aria-label="Detener la tarea">
+        <Square size={13} fill="currentColor" /> <span>Detener</span>
+      </button>
+    </div>
+  {/if}
+
+  <nav class="inferior solo-movil" aria-label="Secciones">
+    {#each inferior as e (e.id)}
+      {@const Icono = e.icono}
+      {@const activa = e.id === 'mas' ? enMas : rutas.seccion === e.id}
+      <a href="#/{e.id}" class:activa aria-current={activa ? 'page' : undefined}>
+        <span class="icono"><Icono size={21} strokeWidth={activa ? 2.3 : 1.9} /></span>
+        <span>{e.etiqueta}</span>
+      </a>
+    {/each}
+  </nav>
+</div>
+
+<style>
+  .marco { display: grid; grid-template-columns: var(--barra-lateral) 1fr; height: 100%; }
+  .lateral {
+    display: flex; flex-direction: column; gap: 6px; padding: 18px 14px; background: var(--fondo-2);
+    border-right: 1px solid var(--borde); min-height: 0;
+  }
+  .marca { display: flex; align-items: center; gap: 11px; padding: 6px 10px 22px; color: var(--texto); font-weight: 680;
+    font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  nav a {
+    position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 11px;
+    color: var(--texto-2); font-weight: 520; font-size: 14.5px; text-decoration: none;
+    transition: background var(--rapido), color var(--rapido);
+  }
+  nav a :global(.punto) { margin-left: auto; }
+  nav a:hover { background: var(--superficie); color: var(--texto); }
+  nav a.activa { background: var(--superficie-2); color: var(--texto); }
+  nav a.activa::before {
+    content: ''; position: absolute; left: -14px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
+    background: var(--degradado); box-shadow: 0 0 12px rgba(34, 211, 238, 0.8);
+  }
+  nav a.activa :global(svg) { color: var(--acento); }
+  .pie-lateral { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+  .estado-ia {
+    display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 13px; background: var(--superficie);
+    border: 1px solid var(--borde); text-decoration: none; color: var(--texto);
+  }
+  .estado-ia:hover { border-color: var(--borde-2); }
+  .estado-ia div { display: flex; flex-direction: column; min-width: 0; }
+  .estado-ia .nombre { font-size: 13px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .estado-ia .detalle { font-size: 12px; color: var(--texto-3); }
+  .version { display: flex; align-items: center; gap: 8px; padding: 0 12px 2px; font-size: 12px; }
+
+  main { position: relative; overflow-y: auto; overflow-x: hidden; min-width: 0; scroll-behavior: smooth; }
+  .sin-conexion {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 9px;
+    padding: 8px; background: rgba(251, 191, 36, 0.1); color: var(--aviso); font-size: 13px; font-weight: 520;
+    backdrop-filter: blur(10px); border-bottom: 1px solid rgba(251, 191, 36, 0.18);
+  }
+
+  .trabajando {
+    position: fixed; z-index: 40; left: calc(var(--barra-lateral) + 50%); transform: translateX(calc(-50% - var(--barra-lateral) / 2));
+    bottom: 22px; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px; max-width: min(620px, calc(100vw - var(--barra-lateral) - 40px));
+    background: rgba(22, 26, 35, 0.9); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--borde-2); border-radius: 99px; box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.8), var(--brillo);
+    animation: aparecer var(--suave) both;
+  }
+  .trabajando .info { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 8px; color: var(--texto); text-decoration: none; }
+  .anillo {
+    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+    background: conic-gradient(from var(--angulo), var(--acento), var(--acento-2), transparent 70%);
+    -webkit-mask: radial-gradient(circle, transparent 6.5px, #000 7px); mask: radial-gradient(circle, transparent 6.5px, #000 7px);
+    animation: brillo-borde 1.1s linear infinite;
+  }
+  .trabajando .texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+  .trabajando strong { font-size: 13.5px; font-weight: 580; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trabajando .texto span { font-size: 12px; color: var(--texto-2); }
+  .parar {
+    display: flex; align-items: center; gap: 7px; flex-shrink: 0; height: 36px; padding: 0 16px; border: 0; border-radius: 99px;
+    background: #ef4444; color: white; font-weight: 600; font-size: 13.5px;
+  }
+  .parar:hover { background: #f05252; }
+
+  @media (max-width: 760px) {
+    .marco { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+    main { padding-bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 8px); }
+    .marco.pantalla-completa main { padding-bottom: 0; }
+    .inferior {
+      position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around;
+      height: calc(var(--barra-inferior) + var(--seguro-abajo)); padding: 6px 6px var(--seguro-abajo);
+      background: rgba(13, 15, 21, 0.86); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+      border-top: 1px solid var(--borde); flex-direction: row; gap: 0;
+    }
+    .inferior a {
+      flex: 1; flex-direction: column; justify-content: center; gap: 3px; height: auto; padding: 0; border-radius: 12px;
+      font-size: 11px; font-weight: 540; color: var(--texto-3);
+    }
+    .inferior a:hover { background: none; }
+    .inferior a.activa { background: none; color: var(--texto); }
+    .inferior a.activa::before { display: none; }
+    .inferior .icono { display: grid; place-items: center; width: 52px; height: 28px; border-radius: 99px; transition: background var(--rapido); }
+    .inferior a.activa .icono { background: var(--acento-suave); }
+    .trabajando { left: 12px; right: 12px; transform: none; max-width: none; bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 10px); }
+  }
+</style>

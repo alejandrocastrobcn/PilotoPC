@@ -17,6 +17,11 @@ from pathlib import Path
 
 TIPOS = ("movil", "navegador")
 SESION_PIN_HORAS = 12
+ALFABETO_CORTO = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"   # sin 0/O, 1/I/L: se dicta y se escribe sin dudas
+
+
+def normalizar_corto(texto: str) -> str:
+    return "".join(c for c in str(texto or "").upper() if c in ALFABETO_CORTO)
 
 
 def _huella(token: str) -> str:
@@ -65,14 +70,23 @@ class Dispositivos:
             ahora = time.time()
             self._codigos = {c: v for c, v in self._codigos.items() if v["caduca"] > ahora}
             codigo = secrets.token_urlsafe(18)
+            # además, uno corto para escribirlo a mano (p. ej. en el navegador de otro PC): 31^8 ≈ 2^40
+            corto = "".join(secrets.choice(ALFABETO_CORTO) for _ in range(8))
             self._codigos[codigo] = {"tipo": tipo if tipo in TIPOS else "movil", "caduca": ahora + minutos * 60,
-                                     "nombre": nombre_sugerido}
-            return {"codigo": codigo, "caduca": ahora + minutos * 60, "tipo": self._codigos[codigo]["tipo"]}
+                                     "nombre": nombre_sugerido, "corto": corto}
+            return {"codigo": codigo, "corto": f"{corto[:4]}-{corto[4:]}", "caduca": ahora + minutos * 60,
+                    "tipo": self._codigos[codigo]["tipo"]}
 
     def canjear(self, codigo: str, nombre: str = "", ip: str = "", modelo: str = "") -> tuple[dict, str] | None:
         """Cambia un código válido por un dispositivo nuevo. Devuelve (dispositivo, token) o None."""
         with self._lock:
-            info = self._codigos.pop(str(codigo or ""), None)
+            codigo = str(codigo or "")
+            if codigo not in self._codigos:              # ¿lo han escrito a mano (código corto)?
+                corto = normalizar_corto(codigo)
+                if len(corto) == 8:
+                    codigo = next((c for c, v in self._codigos.items()
+                                   if hmac.compare_digest(v.get("corto", ""), corto)), codigo)
+            info = self._codigos.pop(codigo, None)
             if not info or info["caduca"] < time.time():
                 return None
             token = secrets.token_urlsafe(32)

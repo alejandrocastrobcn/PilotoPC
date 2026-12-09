@@ -200,8 +200,8 @@ class ClienteLLM:
             return False, "Falta descargar: " + ", ".join(faltan)
         return True, f"Listo · {self.cfg.get('modelo')}"
 
-    def descargar_modelo(self, nombre: str, progreso=None) -> bool:
-        """Descarga un modelo en Ollama mostrando el progreso."""
+    def descargar_modelo(self, nombre: str, progreso=None, al_avance=None) -> bool:
+        """Descarga un modelo en Ollama mostrando el progreso (`al_avance(pct, bytes_total)` para la interfaz)."""
         if not self.es_ollama:
             raise ErrorLLM("La descarga automática solo funciona con Ollama.")
         progreso = progreso or self.log
@@ -219,6 +219,8 @@ class ClienteLLM:
                     total, hecho = d.get("total"), d.get("completed")
                     if total and hecho:
                         pct = int(hecho * 100 / total)
+                        if al_avance:
+                            al_avance(pct, total)
                         if pct >= ultimo + 10:
                             ultimo = pct
                             progreso(f"⬇ {nombre}: {pct}% de {total / 1e9:.1f} GB")

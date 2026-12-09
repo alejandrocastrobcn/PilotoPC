@@ -36,6 +36,14 @@ class AgenteBase:
         self.log = log
         self.parar = parar
         self.simular = simular
+        self.al_paso = None     # la interfaz: progreso de cada paso (mirando → pensando → actuando)
+
+    def _paso(self, **datos):
+        if self.al_paso:
+            try:
+                self.al_paso(datos)
+            except Exception:  # noqa: BLE001 — la interfaz nunca debe parar una tarea
+                pass
 
     # --------------------------------------------------- para subclases ----
     def preparar(self):
@@ -85,8 +93,10 @@ class AgenteBase:
         self.inicio_tarea(instruccion)
         for paso in range(1, max_pasos + 1):
             self.comprobar_parada()
+            self._paso(paso=paso, max=max_pasos, fase="mirando")
             texto_obs, imagenes = self.observar()
             self.comprobar_parada()
+            self._paso(paso=paso, max=max_pasos, fase="pensando")
 
             partes = [f"TAREA DEL USUARIO:\n{instruccion}"]
             if contexto:
@@ -125,6 +135,7 @@ class AgenteBase:
                 return Resultado(exito, resumen, paso, notas, time.time() - t0)
 
             descripcion = self.describir(accion, d)
+            self._paso(paso=paso, max=max_pasos, fase="actuando", accion=descripcion[:200], pensamiento=pensamiento[:300])
             if accion == "anotar":
                 nota = str(d.get("texto") or d.get("resultado") or "").strip()
                 if nota:
