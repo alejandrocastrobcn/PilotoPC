@@ -7,6 +7,7 @@
   import ModeloIA from './ajustes/ModeloIA.svelte';
   import Diagnostico from './ajustes/Diagnostico.svelte';
   import Acerca from './ajustes/Acerca.svelte';
+  import AjustesVoz from './ajustes/AjustesVoz.svelte';
 
   const EXTRA = [
     { id: 'diagnostico', titulo: 'Diagnóstico', icono: Stethoscope, descripcion: 'Revisa que todo funcione y lo arregla.', campos: [] as string[] },
@@ -60,6 +61,7 @@
             {#if seccion.id === 'ia'}<ModeloIA /><hr class="separador" />{/if}
             {#if seccion.id === 'diagnostico'}<Diagnostico />{/if}
             {#if seccion.id === 'acerca'}<Acerca />{/if}
+            {#if seccion.id === 'avisos'}<AjustesVoz />{/if}
             {#each normales as id (id)}<CampoAjuste {id} />{/each}
             {#if avanzados.length}
               <button class="avanzadas" onclick={() => (verAvanzados = !verAvanzados)} aria-expanded={verAvanzados}>

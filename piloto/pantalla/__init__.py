@@ -74,6 +74,11 @@ class Pantalla:
         self.s.emitir({"t": "pantalla", "viendo": self.quienes()})
         if q["tipo"] == "local":
             return
+        for f in list(self.s.extras.get("al_cambiar_viendo", [])):
+            try:
+                f(q, empieza)
+            except Exception:  # noqa: BLE001
+                pass
         if empieza:
             self.log(f"👁 «{q['nombre']}» está viendo la pantalla.")
         else:
@@ -132,7 +137,12 @@ class Pantalla:
         if len(self.sesiones) >= MAX_SESIONES:
             await ws.close(code=4429, message=b"demasiadas sesiones")
             return ws
-        sesion = _Sesion(self, ws, q, asyncio.get_running_loop())
+        try:
+            sesion = _Sesion(self, ws, q, asyncio.get_running_loop())
+        except Exception as e:  # noqa: BLE001  (sin pantalla: sesión bloqueada, escritorio seguro, sin $DISPLAY…)
+            self.s.nucleo.log(f"⚠ No puedo capturar la pantalla: {e}", "aviso")
+            await ws.close(code=4500, message=b"no se puede capturar la pantalla")
+            return ws
         self.sesiones.add(sesion)
         self._avisar_cambio(q, True)
         try:
@@ -205,6 +215,7 @@ class _Sesion:
         self.nivel = "media" if self.calidad == "auto" else self.calidad
         self.activo = True
         self.pausa = False
+        self.grabacion = None                   # macro que se está grabando desde aquí
         self.reconfigurar = True
         self.pedir_clave = True
         self.listo = threading.Event()          # llega la primera config del móvil
@@ -244,6 +255,10 @@ class _Sesion:
                 elif t in ENTRADA:
                     if self.control:
                         self.p.entrada.poner(self.id, o, self.mon)
+                        if self.grabacion is not None:
+                            self.grabacion.anotar(o, self.mon)
+                elif t == "grabar":
+                    await self._grabar(bool(o.get("si")))
                 elif t == "config":
                     self._config(o)
                 elif t == "clave":
@@ -258,6 +273,22 @@ class _Sesion:
                     await self._enviar_json({"t": "pong", "ts": o.get("ts")})
         finally:
             tarea_cursor.cancel()
+
+    async def _grabar(self, si: bool):
+        """Grabar una macro con lo que se manda desde aquí (dedos, ratón, barra de teclas…)."""
+        macros = self.p.s.extras.get("macros")
+        if macros is None or not self.control:
+            await self._enviar_json({"t": "grabacion", "estado": "error",
+                                     "error": "Para grabar macros hace falta poder usar el ratón y el teclado del PC."})
+            return
+        if si:
+            from ..extras.macros import Grabacion
+            self.grabacion = Grabacion("remoto", self.quien)
+            await self._enviar_json({"t": "grabacion", "estado": "grabando", "donde": "remoto"})
+        elif self.grabacion is not None:
+            g, self.grabacion = self.grabacion, None
+            info = macros.guardar_pendiente(g)
+            await self._enviar_json({"t": "grabacion", "estado": "lista", "donde": "remoto", **info})
 
     def _config(self, o: dict):
         if isinstance(o.get("codecs"), list):

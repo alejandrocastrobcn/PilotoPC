@@ -11,12 +11,17 @@
   import Ajustes from './vistas/Ajustes.svelte';
   import Mas from './vistas/Mas.svelte';
   import Pantalla from './vistas/Pantalla.svelte';
+  import Archivos from './vistas/Archivos.svelte';
+  import CentroAvisos from './vistas/avisos/CentroAvisos.svelte';
+  import HojaPortapapeles from './vistas/portapapeles/HojaPortapapeles.svelte';
+  import ChipCopiado from './vistas/portapapeles/ChipCopiado.svelte';
+  import GuardarGrabacion from './vistas/macros/GuardarGrabacion.svelte';
 
-  const VISTAS = { inicio: Inicio, tareas: Tareas, resultados: Resultados, dispositivos: Dispositivos, ajustes: Ajustes, mas: Mas, pantalla: Pantalla };
+  const VISTAS = { inicio: Inicio, tareas: Tareas, resultados: Resultados, dispositivos: Dispositivos, ajustes: Ajustes, mas: Mas, pantalla: Pantalla, archivos: Archivos };
   const Vista = $derived(VISTAS[rutas.seccion as keyof typeof VISTAS] ?? Inicio);
   const TITULOS: Record<string, string> = {
     inicio: 'PilotoPC', tareas: 'Tareas · PilotoPC', resultados: 'Resultados · PilotoPC', dispositivos: 'Dispositivos · PilotoPC',
-    ajustes: 'Ajustes · PilotoPC', mas: 'PilotoPC', pantalla: 'Pantalla · PilotoPC',
+    ajustes: 'Ajustes · PilotoPC', mas: 'PilotoPC', pantalla: 'Pantalla · PilotoPC', archivos: 'Archivos · PilotoPC',
   };
 
   $effect(() => {
@@ -33,6 +38,10 @@
       {#key rutas.seccion}<Vista />{/key}
     </div>
   </Marco>
+  <CentroAvisos />
+  <HojaPortapapeles />
+  <ChipCopiado />
+  <GuardarGrabacion />
 {:else}
   <Entrar />
 {/if}

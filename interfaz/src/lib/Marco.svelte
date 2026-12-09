@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye } from '@lucide/svelte';
+  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye, FolderOpen, Clapperboard, Circle } from '@lucide/svelte';
   import { tienda } from './tienda.svelte';
   import { rutas } from './rutas.svelte';
   import Logo from './Logo.svelte';
   import Punto from './ui/Punto.svelte';
+  import Campana from './ui/Campana.svelte';
   import { post } from './api';
 
   let { children }: { children: Snippet } = $props();
@@ -14,18 +15,23 @@
     { id: 'inicio', etiqueta: 'Inicio', icono: House },
     ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
     { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
+    { id: 'archivos', etiqueta: 'Archivos', icono: FolderOpen },
     { id: 'resultados', etiqueta: 'Resultados', icono: ScrollText },
     { id: 'dispositivos', etiqueta: 'Dispositivos', icono: Smartphone },
     { id: 'ajustes', etiqueta: 'Ajustes', icono: Settings },
   ]);
+  // móvil: cinco a mano; lo demás, en «Más»
   const inferior = $derived([
     { id: 'inicio', etiqueta: 'Inicio', icono: House },
     ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
     { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
-    { id: 'resultados', etiqueta: 'Resultados', icono: ScrollText },
+    { id: 'archivos', etiqueta: 'Archivos', icono: FolderOpen },
+    ...(remoto ? [] : [{ id: 'resultados', etiqueta: 'Resultados', icono: ScrollText }]),
     { id: 'mas', etiqueta: 'Más', icono: Ellipsis },
   ]);
-  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico'].includes(rutas.seccion));
+  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico', ...(remoto ? ['resultados'] : [])].includes(rutas.seccion));
+  const macro = $derived(tienda.macroSonando);
+  const grabandoPC = $derived(tienda.grabacion?.donde === 'pc' && (tienda.grabacion.estado === 'cuenta' || tienda.grabacion.estado === 'grabando') ? tienda.grabacion : null);
 
   const m = $derived(tienda.estado.modelo);
   const estadoModelo = $derived(m.descargando ? 'aviso' : m.ok === true ? 'ok' : m.ok === false ? 'error' : 'apagado');
@@ -42,10 +48,13 @@
 
 <div class="marco" class:pantalla-completa={rutas.seccion === 'pantalla'}>
   <aside class="lateral solo-escritorio">
-    <a class="marca" href="#/inicio" aria-label="PilotoPC, inicio">
-      <Logo tam={30} />
-      <span>PilotoPC</span>
-    </a>
+    <div class="cabeza-lateral">
+      <a class="marca" href="#/inicio" aria-label="PilotoPC, inicio">
+        <Logo tam={30} />
+        <span>PilotoPC</span>
+      </a>
+      <Campana tam={36} />
+    </div>
     <nav aria-label="Secciones">
       {#each entradas as e (e.id)}
         {@const Icono = e.icono}
@@ -92,7 +101,26 @@
     {@render children()}
   </main>
 
-  {#if tienda.ocupado && rutas.seccion !== 'inicio' && rutas.seccion !== 'pantalla'}
+  {#if macro || grabandoPC}
+    <div class="trabajando macro" role="status">
+      <a href="#/tareas/macros" class="info">
+        {#if grabandoPC}<span class="rec"><Circle size={12} fill="currentColor" /></span>
+        {:else}<span class="icono-macro"><Clapperboard size={15} /></span>{/if}
+        <span class="texto">
+          {#if grabandoPC}
+            <strong>{grabandoPC.estado === 'cuenta' ? `Grabando en ${grabandoPC.n}…` : 'Grabando una macro en el PC'}</strong>
+            <span>Pulsa {(grabandoPC.tecla ?? 'f12').toUpperCase()} en el PC para terminar</span>
+          {:else if macro}
+            <strong>Macro «{macro.nombre}»</strong>
+            <span>Paso {macro.paso} de {macro.total}{macro.reps !== 1 ? ` · vuelta ${macro.rep}${macro.reps ? ` de ${macro.reps}` : ''}` : ''}</span>
+          {/if}
+        </span>
+      </a>
+      <button class="parar" onclick={() => post(grabandoPC ? '/api/macros/grabar/parar' : '/api/macros/detener')} aria-label={grabandoPC ? 'Terminar la grabación' : 'Detener la macro'}>
+        <Square size={13} fill="currentColor" /> <span>{grabandoPC ? 'Terminar' : 'Detener'}</span>
+      </button>
+    </div>
+  {:else if tienda.ocupado && rutas.seccion !== 'inicio' && rutas.seccion !== 'pantalla'}
     <div class="trabajando" role="status">
       <a href="#/inicio" class="info">
         <span class="anillo"></span>
@@ -112,7 +140,7 @@
       {@const Icono = e.icono}
       {@const activa = e.id === 'mas' ? enMas : rutas.seccion === e.id}
       <a href="#/{e.id}" class:activa aria-current={activa ? 'page' : undefined}>
-        <span class="icono"><Icono size={21} strokeWidth={activa ? 2.3 : 1.9} /></span>
+        <span class="icono"><Icono size={21} strokeWidth={activa ? 2.3 : 1.9} />{#if e.id === 'mas' && tienda.sinLeer}<span class="globo-mas"></span>{/if}</span>
         <span>{e.etiqueta}</span>
       </a>
     {/each}
@@ -125,8 +153,10 @@
     display: flex; flex-direction: column; gap: 6px; padding: 18px 14px; background: var(--fondo-2);
     border-right: 1px solid var(--borde); min-height: 0;
   }
-  .marca { display: flex; align-items: center; gap: 11px; padding: 6px 10px 22px; color: var(--texto); font-weight: 680;
+  .cabeza-lateral { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 16px; }
+  .marca { display: flex; align-items: center; gap: 11px; padding: 6px 10px; color: var(--texto); font-weight: 680;
     font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
+  .marca:hover { text-decoration: none; }
   nav { display: flex; flex-direction: column; gap: 2px; }
   nav a {
     position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 11px;
@@ -197,6 +227,10 @@
     background: #ef4444; color: white; font-weight: 600; font-size: 13.5px;
   }
   .parar:hover { background: #f05252; }
+  .macro { border-color: rgba(139, 92, 246, 0.35); }
+  .icono-macro { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(139, 92, 246, 0.18); color: #a78bfa; }
+  .rec { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(239, 68, 68, 0.18); color: #ef4444; animation: latido 1.2s ease-in-out infinite; }
+  .globo-mas { position: absolute; top: 3px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px rgba(13, 15, 21, 0.9); }
 
   /* móvil en horizontal viendo la pantalla del PC: todo el ancho para la imagen */
   @media (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
@@ -222,7 +256,7 @@
     .inferior a:hover { background: none; }
     .inferior a.activa { background: none; color: var(--texto); }
     .inferior a.activa::before { display: none; }
-    .inferior .icono { display: grid; place-items: center; width: 52px; height: 28px; border-radius: 99px; transition: background var(--rapido); }
+    .inferior .icono { position: relative; display: grid; place-items: center; width: 52px; height: 28px; border-radius: 99px; transition: background var(--rapido); }
     .inferior a.activa .icono { background: var(--acento-suave); }
     .trabajando { left: 12px; right: 12px; translate: none; max-width: none; bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 10px); }
   }

@@ -3,7 +3,7 @@
   import {
     ChevronLeft, Keyboard, Volume2, VolumeX, Maximize, Minimize, SlidersHorizontal, Hand, MousePointer2, ZoomOut,
     RefreshCw, House, Camera, CircleHelp, Square, LoaderCircle, Send, Eye, Unplug, ShieldOff, Users, ChevronDown,
-    Sparkles, Smartphone,
+    Sparkles, Smartphone, Zap, Circle, ClipboardList, MonitorOff,
   } from '@lucide/svelte';
   import { tienda } from '../lib/tienda.svelte';
   import { post } from '../lib/api';
@@ -20,6 +20,10 @@
   import Boton from '../lib/ui/Boton.svelte';
   import Punto from '../lib/ui/Punto.svelte';
   import Logo from '../lib/Logo.svelte';
+  import BotonMicro from '../lib/ui/BotonMicro.svelte';
+  import BotonesRapidos from './botones/BotonesRapidos.svelte';
+  import { juntar } from '../lib/voz.svelte';
+  import { rutas } from '../lib/rutas.svelte';
 
   // ------------------------------------------------------------ preferencias ----
   interface Prefs { calidad: Calidad; fps: number; modo: ModoTactil; stats: boolean; ayudaVista: boolean }
@@ -78,6 +82,11 @@
   let ratonEncima = $state(false);
   let horizontalBajo = $state(false);
   let soloVerCerrado = $state(false);
+  let herramientas = $state(false);
+  let grabando = $state(false);
+  let grabandoDesde = $state(0);
+  let parcialEscribir = $state('');
+  let grabarAlEntrar = rutas.sub === 'grabar';
 
   const tactil = matchMedia('(pointer: coarse)').matches;
   const superpuesta = $derived(completa || horizontalBajo);
@@ -323,6 +332,18 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
+  // ------------------------------------------------------------- grabar macro ----
+  function alternarGrabar() {
+    if (!visor) return;
+    if (grabando) {
+      visor.enviar({ t: 'grabar', si: false });
+      return;
+    }
+    if (tienda.macroSonando) return tienda.avisar('aviso', 'Hay una macro sonando', 'Detenla antes de grabar otra.');
+    visor.enviar({ t: 'grabar', si: true });
+    herramientas = false;
+  }
+
   function cerrarAyuda() {
     ayuda = false;
     prefs.ayudaVista = true;
@@ -349,7 +370,21 @@
       },
       stats: (s) => (stats = s),
       aviso: (t) => tienda.avisar('aviso', 'Pantalla remota', t, 6000),
+      grabacion: (g) => {
+        if (g.estado === 'grabando') {
+          grabando = true;
+          grabandoDesde = Date.now();
+        } else {
+          grabando = false;
+          if (g.estado === 'lista') tienda.grabacion = { ...g, donde: 'remoto' };
+          else tienda.avisar('error', 'No se pudo grabar', g.error);
+        }
+      },
       primeraImagen: () => {
+        if (grabarAlEntrar && control) {
+          grabarAlEntrar = false;
+          setTimeout(() => alternarGrabar(), 400);
+        }
         hayImagen = true;
         if (tactil && !prefs.ayudaVista) ayuda = true;
         if (!tactil) area?.focus({ preventScroll: true });
@@ -461,6 +496,9 @@
         aria-label={sonido === 'apagado' || sonido === 'error' ? 'Oír el sonido del PC' : 'Silenciar'} aria-pressed={sonido === 'sonando'} title="Sonido del PC">
         {#if sonido === 'conectando'}<LoaderCircle size={19} class="gira" />{:else if sonido === 'sonando'}<Volume2 size={19} />{:else}<VolumeX size={19} />{/if}
       </button>
+      <button class="boton-barra" class:activo={herramientas} onclick={() => (herramientas = true)} aria-label="Botones rápidos y herramientas" title="Botones rápidos">
+        <Zap size={18} />
+      </button>
       <button class="boton-barra" onclick={alternarCompleta} aria-label={completa ? 'Salir de pantalla completa' : 'Pantalla completa'} title="Pantalla completa">
         {#if completa}<Minimize size={18} />{:else}<Maximize size={18} />{/if}
       </button>
@@ -502,6 +540,13 @@
       onfocus={() => (tecladoMovil = true)} onblur={() => (tecladoMovil = false)}
     ></textarea>
 
+    {#if grabando}
+      <div class="chip grabando" role="status">
+        <span class="rec"></span> Grabando macro · <span class="numeros">{Math.round((tienda.ahora * 1000 - grabandoDesde) / 1000)} s</span>
+        <button onclick={alternarGrabar}>Terminar</button>
+      </div>
+    {/if}
+
     {#if vista.escala > 1.01}
       <button class="chip chip-zoom" onclick={() => ponerVista({ escala: 1, tx: 0, ty: 0 })} aria-label="Quitar el zoom">
         <ZoomOut size={14} /> {Math.round(vista.escala * 100)} %
@@ -541,7 +586,7 @@
       <div class="capa-estado">
         <div class="tarjeta-estado">
           <div class="icono-estado" class:peligro={cierre.codigo !== 4409}>
-            {#if cierre.codigo === 4409}<Unplug size={26} />{:else if cierre.codigo === 4429}<Users size={26} />{:else}<ShieldOff size={26} />{/if}
+            {#if cierre.codigo === 4409}<Unplug size={26} />{:else if cierre.codigo === 4429}<Users size={26} />{:else if cierre.codigo === 4500}<MonitorOff size={26} />{:else}<ShieldOff size={26} />{/if}
           </div>
           <h2>{cierre.titulo}</h2>
           <p>{cierre.texto}</p>
@@ -608,12 +653,33 @@
 
 <Hoja bind:abierta={escribir} titulo="Escribir en el PC" subtitulo="Se escribe donde esté el cursor de texto del PC. Puedes dictar con el micrófono del teclado." ancho={520}>
   <!-- svelte-ignore a11y_autofocus -->
-  <textarea class="texto-largo" bind:value={textoEscribir} rows="5" placeholder="Escribe o dicta aquí…" autofocus></textarea>
+  <div class="escribir-voz">
+    <textarea class="texto-largo" bind:value={textoEscribir} rows="5" placeholder={parcialEscribir || 'Escribe o dicta aquí…'} autofocus></textarea>
+    <div class="micro"><BotonMicro tam={42} alTexto={(t) => (textoEscribir = juntar(textoEscribir, t))} bind:parcial={parcialEscribir} /></div>
+  </div>
   <Interruptor etiqueta="Pulsar Intro al terminar" bind:activo={conIntro} />
   {#snippet pie()}
     <Boton variante="fantasma" onclick={() => (escribir = false)}>Cancelar</Boton>
     <Boton variante="primario" icono={Send} onclick={enviarTexto} deshabilitado={!textoEscribir}>Escribir en el PC</Boton>
   {/snippet}
+</Hoja>
+
+<Hoja bind:abierta={herramientas} titulo="Botones rápidos" subtitulo="Para hacer cosas en el PC con un toque." ancho={520}>
+  <div class="herramientas">
+    <div class="atajos-herr">
+      {#if control}
+        <button class:grabando onclick={alternarGrabar}>
+          <span class="h-icono rojo"><Circle size={16} fill={grabando ? 'currentColor' : 'none'} /></span>
+          <span><strong>{grabando ? 'Terminar la grabación' : 'Grabar una macro'}</strong><small>Lo que hagas aquí, para repetirlo</small></span>
+        </button>
+      {/if}
+      <button onclick={() => { herramientas = false; tienda.hojaPortapapeles = true; }}>
+        <span class="h-icono"><ClipboardList size={17} /></span>
+        <span><strong>Portapapeles</strong><small>Copiar y pegar con el PC</small></span>
+      </button>
+    </div>
+    <BotonesRapidos compacto />
+  </div>
 </Hoja>
 
 <Hoja bind:abierta={ayuda} titulo="Cómo se maneja" ancho={520} alCerrar={cerrarAyuda}>
@@ -798,6 +864,25 @@
     background: var(--superficie); border: 1px solid var(--borde-2); color: var(--texto); font: 15px/1.5 var(--letra);
   }
   .texto-largo:focus { outline: none; border-color: rgba(34, 211, 238, 0.5); box-shadow: var(--anillo); }
+  .escribir-voz { position: relative; }
+  .escribir-voz .texto-largo { padding-right: 60px; }
+  .escribir-voz .micro { position: absolute; right: 10px; bottom: 26px; }
+  .grabando { top: 12px; left: 50%; translate: -50% 0; padding: 0 5px 0 12px; border-color: rgba(239, 68, 68, 0.45); }
+  .superpuesta .grabando { top: calc(40px + var(--seguro-arriba)); }
+  .grabando .rec { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: latido 1s ease-in-out infinite; }
+  .grabando button { height: 24px; margin-left: 4px; padding: 0 11px; border: 0; border-radius: 99px; background: #ef4444; color: #fff; font: 600 12px var(--letra); }
+  .herramientas { display: flex; flex-direction: column; gap: 16px; }
+  .atajos-herr { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+  .atajos-herr button {
+    display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid var(--borde-2);
+    background: var(--fondo-2); color: var(--texto); text-align: left;
+  }
+  .atajos-herr button:hover { border-color: rgba(34, 211, 238, 0.4); }
+  .atajos-herr button.grabando { position: static; translate: none; border-color: rgba(239, 68, 68, 0.5); }
+  .atajos-herr strong { display: block; font-size: 14px; font-weight: 580; }
+  .atajos-herr small { display: block; font-size: 12px; color: var(--texto-3); }
+  .h-icono { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--acento-suave); color: var(--acento); }
+  .h-icono.rojo { background: rgba(239, 68, 68, 0.14); color: #ef4444; }
   .gestos { list-style: none; margin: 14px 0 4px; padding: 0; display: flex; flex-direction: column; }
   .gestos li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 2px; border-bottom: 1px solid var(--borde); font-size: 14px; }
   .gestos li:last-child { border-bottom: 0; }

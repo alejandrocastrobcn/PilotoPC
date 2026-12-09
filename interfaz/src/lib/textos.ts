@@ -1,6 +1,6 @@
 // Textos de la interfaz: nombres y explicaciones de cada ajuste (nada de nombres técnicos a la vista).
 import type { Component } from 'svelte';
-import { Monitor, Globe, Pickaxe, Brain, MousePointer2, Bot, Smartphone, RefreshCw, SlidersHorizontal, Cast } from '@lucide/svelte';
+import { Monitor, Globe, Pickaxe, Brain, MousePointer2, Bot, Smartphone, RefreshCw, SlidersHorizontal, Cast, Bell, FolderOpen } from '@lucide/svelte';
 import type { Modo } from './tienda.svelte';
 
 export const MODOS: { valor: Modo; etiqueta: string; icono: Component; ejemplo: string; descripcion: string }[] = [
@@ -23,7 +23,7 @@ export const MODOS: { valor: Modo; etiqueta: string; icono: Component; ejemplo: 
 
 export const NOMBRE_MODO: Record<string, string> = { escritorio: 'Escritorio', navegador: 'Navegador', minecraft: 'Minecraft' };
 
-export interface InfoCampo { etiqueta: string; ayuda?: string; opciones?: Record<string, string>; sufijo?: string; avanzado?: boolean }
+export interface InfoCampo { etiqueta: string; ayuda?: string; opciones?: Record<string, string>; sufijo?: string; avanzado?: boolean; marcador?: string }
 
 export const CAMPOS: Record<string, InfoCampo> = {
   // IA
@@ -80,6 +80,18 @@ export const CAMPOS: Record<string, InfoCampo> = {
   'remoto.puerto': { etiqueta: 'Puerto', avanzado: true },
   'remoto.ntfy': { etiqueta: 'Servidor de la cita', ayuda: 'Dónde deja el PC su dirección (cifrada) para que el móvil lo encuentre desde fuera. Por defecto, ntfy.sh.', avanzado: true },
   'remoto.lanzador': { etiqueta: 'Lanzador para otro ordenador', ayuda: 'Página para entrar desde otro navegador. Vacío = la de PilotoPC en GitHub.', avanzado: true },
+  'remoto.permitir_archivos': { etiqueta: 'Ver y pasar archivos', ayuda: 'Que tus dispositivos vean tus carpetas personales, suban y descarguen archivos.' },
+  'remoto.permitir_portapapeles': { etiqueta: 'Compartir el portapapeles', ayuda: 'Copiar en el móvil y pegar en el PC, y al revés.' },
+  // Avisos
+  'avisos.activo': { etiqueta: 'Avisos en el móvil', ayuda: 'Notificaciones aunque la app esté cerrada. Van cifradas: nadie más puede leerlas.' },
+  'avisos.tareas': { etiqueta: 'Cuando termina una tarea' },
+  'avisos.seguridad': { etiqueta: 'Seguridad', ayuda: 'Un dispositivo nuevo, intentos de entrar o alguien mirando la pantalla.' },
+  'avisos.programadas': { etiqueta: 'Si falla algo programado' },
+  'avisos.encendido': { etiqueta: 'Cuando se enciende el PC' },
+  // Archivos y portapapeles
+  'archivos.carpeta_recibidos': { etiqueta: 'Dónde se guarda lo que subes', ayuda: 'Una carpeta completa del PC. Vacío = Descargas › PilotoPC.', marcador: 'Descargas › PilotoPC' },
+  'archivos.todo_el_pc': { etiqueta: 'Dejar ver todo el PC', ayuda: 'Todos los discos, no solo tus carpetas personales. Solo se puede activar desde el propio PC.' },
+  'portapapeles.compartir': { etiqueta: 'Mandar al móvil lo que copio', ayuda: 'Lo que copias en el PC le llega al momento al móvil, para pegarlo allí.' },
   // Pantalla remota
   'pantalla.calidad': { etiqueta: 'Calidad', opciones: { auto: 'Automática', alta: 'Alta', media: 'Media', baja: 'Baja' } },
   'pantalla.fps': { etiqueta: 'Fluidez máxima', sufijo: 'fps' },
@@ -131,6 +143,14 @@ export const SECCIONES: Seccion[] = [
     campos: ['remoto.activo', 'remoto.tunel', 'remoto.permitir_captura', 'remoto.permitir_control', 'remoto.aviso_en_pc', 'remoto.puerto', 'remoto.ntfy', 'remoto.lanzador'],
   },
   {
+    id: 'archivos', titulo: 'Archivos y portapapeles', icono: FolderOpen, descripcion: 'Pasar archivos y copiar y pegar.',
+    campos: ['remoto.permitir_archivos', 'archivos.carpeta_recibidos', 'archivos.todo_el_pc', 'remoto.permitir_portapapeles', 'portapapeles.compartir'],
+  },
+  {
+    id: 'avisos', titulo: 'Avisos y voz', icono: Bell, descripcion: 'Qué te avisa en el móvil, y la voz.',
+    campos: ['avisos.activo', 'avisos.tareas', 'avisos.seguridad', 'avisos.programadas', 'avisos.encendido'],
+  },
+  {
     id: 'general', titulo: 'General', icono: SlidersHorizontal, descripcion: 'Arranque, ventana y teclas.',
     campos: ['general.iniciar_con_windows', 'general.cerrar_a_bandeja', 'general.tecla_parar'],
   },
@@ -139,5 +159,8 @@ export const SECCIONES: Seccion[] = [
     campos: ['actualizaciones.automaticas', 'actualizaciones.cada_minutos', 'actualizaciones.repo', 'actualizaciones.rama'],
   },
 ];
+
+/** Ajustes que desde otro dispositivo se pueden apagar pero no encender. */
+export const ENCENDER_SOLO_EN_PC = new Set(['archivos.todo_el_pc']);
 
 export const ORIGEN: Record<string, string> = { pc: 'este PC', movil: 'el móvil', navegador: 'otro navegador' };

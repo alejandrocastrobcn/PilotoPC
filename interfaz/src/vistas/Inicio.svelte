@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Download, RefreshCw, Play, ListTodo, Smartphone, Cpu, ChevronRight, Stethoscope } from '@lucide/svelte';
+  import { onMount } from 'svelte';
+  import { Download, RefreshCw, Play, ListTodo, Smartphone, Cpu, ChevronRight, Stethoscope, ClipboardList } from '@lucide/svelte';
   import { tienda } from '../lib/tienda.svelte';
   import { MODOS } from '../lib/textos';
   import { saludo } from '../lib/formato';
@@ -10,6 +11,8 @@
   import Registro from './inicio/Registro.svelte';
   import Boton from '../lib/ui/Boton.svelte';
   import Punto from '../lib/ui/Punto.svelte';
+  import Campana from '../lib/ui/Campana.svelte';
+  import BotonesRapidos from './botones/BotonesRapidos.svelte';
 
   const m = $derived(tienda.estado.modelo);
   const prog = $derived(m.progreso);
@@ -23,13 +26,35 @@
   }
 
   const icono = (modo: string) => MODOS.find((x) => x.valor === modo)?.icono ?? ListTodo;
+
+  // los botones rápidos: a la derecha en pantallas anchas; debajo de «¿Qué hago por ti?» en el móvil
+  const mq = matchMedia('(min-width: 1101px)');
+  let ancha = $state(mq.matches);
+  onMount(() => {
+    const f = () => (ancha = mq.matches);
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  });
 </script>
+
+{#snippet rapidos()}
+  <section class="tarjeta">
+    <div class="cabeza-tarjeta"><h3>Botones rápidos</h3></div>
+    <BotonesRapidos compacto />
+  </section>
+{/snippet}
 
 <div class="inicio">
   <header>
     <div>
       <p class="saludo secundario">{saludo()}{tienda.esLocal ? '' : ` · conectado a ${nombrePc}`}</p>
       <h1>¿Qué hago por ti?</h1>
+    </div>
+    <div class="herramientas">
+      {#if !tienda.esLocal}
+        <button class="herramienta" onclick={() => (tienda.hojaPortapapeles = true)} aria-label="Portapapeles" title="Portapapeles"><ClipboardList size={19} /></button>
+      {/if}
+      <span class="solo-movil"><Campana /></span>
     </div>
   </header>
 
@@ -72,10 +97,12 @@
         <Compositor />
         <ResultadoFinal />
       {/if}
+      {#if !ancha}{@render rapidos()}{/if}
       <Registro alto={tienda.ocupado ? 'min(420px, 55vh)' : 'min(300px, 38vh)'} />
     </div>
 
     <aside class="lateral">
+      {#if ancha}{@render rapidos()}{/if}
       <section class="tarjeta">
         <div class="cabeza-tarjeta">
           <h3>Tareas guardadas</h3>
@@ -126,6 +153,11 @@
   .inicio { display: flex; flex-direction: column; gap: 22px; max-width: 1240px; margin: 0 auto; }
   header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-top: 6px; }
   .saludo { font-size: 14px; margin-bottom: 4px; }
+  .herramientas { display: flex; align-items: center; gap: 4px; }
+  .herramienta {
+    display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 12px; background: transparent; color: var(--texto-2);
+  }
+  .herramienta:hover { background: var(--superficie-2); color: var(--texto); }
   .rejilla { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
   .principal { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
   .lateral { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; }

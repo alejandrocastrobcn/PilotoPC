@@ -432,6 +432,7 @@ class Nucleo:
                 self.log(f"📄 Resultados guardados en: {archivo_res}")
             self.log("══ Fin", "titulo")
             fin = {"t": "fin_tarea", "modo": modo, "instruccion": str(trabajo.get("instruccion", ""))[:200],
+                   "origen": str(trabajo.get("origen", "pc"))[:120],
                    "ok": self._ultimo_exito, "resumen": self.ultimo_resultado,
                    "detenido": self.parar.is_set(), "segundos": round(time.time() - trabajo.get("inicio", time.time())),
                    "archivo": archivo_res.name if hubo_resultados and archivo_res.exists() else None}

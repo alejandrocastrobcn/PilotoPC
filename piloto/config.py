@@ -72,6 +72,8 @@ PREDETERMINADA = {
         "pin": "",                    # se genera solo la primera vez (2.º factor en navegadores de otros PC)
         "permitir_captura": True,     # dejar ver la pantalla del PC
         "permitir_control": True,     # dejar usar ratón y teclado del PC desde el móvil
+        "permitir_archivos": True,    # dejar ver, bajar y subir archivos desde otros dispositivos
+        "permitir_portapapeles": True,  # dejar leer y escribir el portapapeles del PC
         "tunel": True,                # acceso desde cualquier red (túnel integrado)
         "aviso_en_pc": True,          # aviso discreto en el PC mientras alguien lo ve o lo controla
         "ntfy": "https://ntfy.sh",    # «cita» cifrada: dónde publica el PC la dirección del túnel
@@ -82,6 +84,20 @@ PREDETERMINADA = {
         "fps": 30,                    # máximo de imágenes por segundo
         "codec": "auto",              # auto | h264 | vp8 | jpeg
         "sonido": True,               # permitir oír el sonido del PC (solo suena si el móvil activa el altavoz)
+    },
+    "avisos": {
+        "activo": True,               # avisos en el móvil aunque la app esté cerrada (cifrados, por ntfy)
+        "tareas": True,               # al terminar (o fallar) una tarea de la IA
+        "seguridad": True,            # dispositivo nuevo, intentos bloqueados, alguien viendo la pantalla
+        "programadas": True,          # una tarea programada que no se pudo hacer
+        "encendido": False,           # «tu PC está encendido» al arrancar PilotoPC
+    },
+    "portapapeles": {
+        "compartir": True,            # lo que copias en el PC aparece en el móvil
+    },
+    "archivos": {
+        "carpeta_recibidos": "",      # dónde se guarda lo que envías desde el móvil ("" = Descargas › PilotoPC)
+        "todo_el_pc": False,          # dejar navegar por los discos enteros (solo se activa desde el PC)
     },
     "actualizaciones": {
         "repo": "alejandrocastrobcn/PilotoPC",  # repositorio de GitHub de donde se actualiza

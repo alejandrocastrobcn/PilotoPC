@@ -181,10 +181,15 @@ def _lanzar_tarde(s, trabajo):
 
 
 async def detener(request):
-    n = _srv(request).nucleo
+    s = _srv(request)
+    n = s.nucleo
     if not _es_local(request):
         n.log(f"📱 Detener pedido desde «{request['quien']['nombre']}».")
     n.detener()
+    macros = s.extras.get("macros")
+    if macros:                       # «Detener» también para una macro o una grabación en el PC
+        macros.detener()
+        macros.parar_grabacion_pc()
     return _json({"ok": True})
 
 

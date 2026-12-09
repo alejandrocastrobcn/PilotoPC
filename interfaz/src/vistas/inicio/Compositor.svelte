@@ -8,6 +8,8 @@
   import Interruptor from '../../lib/ui/Interruptor.svelte';
   import Hoja from '../../lib/ui/Hoja.svelte';
   import Campo from '../../lib/ui/Campo.svelte';
+  import BotonMicro from '../../lib/ui/BotonMicro.svelte';
+  import { juntar } from '../../lib/voz.svelte';
 
   const CLAVE = 'pilotopc.borrador';
   type Borrador = { modo: Modo; textos: Partial<Record<Modo, string>>; recientes: string[] };
@@ -37,6 +39,8 @@
   let hojaGuardar = $state(false);
   let nombreTarea = $state('');
   let area: HTMLTextAreaElement | undefined = $state();
+  let parcial = $state('');
+  let dictando = $state(false);
 
   const info = $derived(MODOS.find((m) => m.valor === modo)!);
   const cfg = $derived(tienda.config?.valores);
@@ -140,6 +144,9 @@
     {#if texto}
       <button class="limpiar" aria-label="Borrar el texto" onclick={() => { texto = ''; area?.focus(); }}><X size={15} /></button>
     {/if}
+    {#if dictando}
+      <p class="dictando" aria-live="polite"><span class="punto-rojo"></span>{parcial || 'Te escucho…'}</p>
+    {/if}
   </div>
 
   {#if modo === 'minecraft'}
@@ -184,6 +191,7 @@
       {/if}
     </div>
     <div class="fila">
+      <BotonMicro tam={40} alTexto={(t) => (texto = juntar(texto, t))} bind:parcial bind:escuchando={dictando} titulo="Dictar lo que quieres que haga" />
       <Boton tam="m" variante="fantasma" icono={Save} titulo="Guardar como tarea" deshabilitado={!texto.trim()}
         onclick={() => (hojaGuardar = true)} />
       <Boton tam="m" variante="primario" icono={Play} cargando={enviando} deshabilitado={bloqueado} onclick={empezar}>
@@ -236,6 +244,8 @@
     border-radius: 8px; background: var(--superficie-2); color: var(--texto-3);
   }
   .limpiar:hover { color: var(--texto); }
+  .dictando { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--texto-2); font-size: 14px; font-style: italic; }
+  .punto-rojo { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; animation: latido 1s ease-in-out infinite; }
   .minecraft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .opciones {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; padding: 16px;

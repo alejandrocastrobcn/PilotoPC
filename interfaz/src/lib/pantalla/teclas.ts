@@ -138,3 +138,25 @@ export const GRUPOS: Grupo[] = [
     ],
   },
 ];
+
+/** Para grabar un atajo (botones rápidos): la tecla principal y sus modificadores. */
+export function atajoDe(e: KeyboardEvent): { tecla: string; mods: Mod[] } | null {
+  if (MODIFICADORES.has(e.key) || e.key === 'Dead' || e.isComposing) return null;
+  const especial = ESPECIALES[e.key] ?? (e.code === 'Space' ? 'space' : null);
+  const tecla = especial ?? base(e);
+  if (!tecla || (!especial && [...tecla].length !== 1)) return null;
+  return { tecla, mods: modsDe(e) };
+}
+
+const NOMBRES_TECLA: Record<string, string> = {
+  enter: 'Intro', esc: 'Esc', tab: 'Tab', backspace: '⌫', delete: 'Supr', insert: 'Insert', home: 'Inicio', end: 'Fin',
+  pageup: 'RePág', pagedown: 'AvPág', left: '←', up: '↑', right: '→', down: '↓', space: 'Espacio', menu: 'Menú',
+  printscreen: 'ImprPant', volumeup: 'Vol +', volumedown: 'Vol −', volumemute: 'Silencio', playpause: '⏯',
+  nexttrack: '⏭', prevtrack: '⏮',
+};
+const NOMBRES_MOD: Record<Mod, string> = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Mayús', win: 'Win' };
+
+export function nombreAtajo(tecla: string, mods: string[] = []): string {
+  const t = NOMBRES_TECLA[tecla] ?? (tecla.length === 1 ? tecla.toUpperCase() : tecla.toUpperCase());
+  return [...(['win', 'ctrl', 'alt', 'shift'] as Mod[]).filter((m) => mods.includes(m)).map((m) => NOMBRES_MOD[m]), t].join(' + ');
+}

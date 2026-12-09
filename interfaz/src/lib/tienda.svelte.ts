@@ -1,4 +1,5 @@
 // Estado compartido de toda la interfaz + conexión en vivo con el PC (WebSocket /ws).
+import { leerAlTerminar, leerEnVozAlta } from './voz.svelte';
 import { api, alFallarAuth, conexion, ErrorApi, get, guardarToken, iniciarConexion, olvidarToken, patch, post, urlWs } from './api';
 
 export type Nivel = 'info' | 'titulo' | 'accion' | 'pensamiento' | 'nota' | 'resultado' | 'aviso' | 'error';
@@ -47,7 +48,7 @@ export interface Sistema {
   app_android: { versionCode: number; versionName: string } | null;
   actualizacion: Actualizacion | null;
 }
-export type TipoCampo = { tipo: 'bool' | 'texto' | 'secreto' } | { tipo: 'opcion'; valores: string[] }
+export type TipoCampo = { tipo: 'bool' | 'texto' | 'secreto' | 'servidor' | 'servidor_o_vacio' | 'carpeta' } | { tipo: 'opcion'; valores: string[] }
   | { tipo: 'entero' | 'real'; min: number; max: number };
 export interface Config {
   valores: Record<string, Record<string, any>>;
@@ -57,9 +58,58 @@ export interface Config {
 export interface Aviso { id: number; tipo: 'ok' | 'aviso' | 'error' | 'info'; titulo: string; texto?: string; ms: number }
 export interface Actualizacion { buscando: boolean; ultima: number | null; nueva: string | null; error: string | null }
 
+// ---- extras (2.0) ----
+export interface AvisoPC {
+  id: string; ts: number; tipo: 'tarea' | 'seguridad' | 'programada' | 'archivo' | 'pc'; titulo: string; texto: string;
+  nivel: 'info' | 'ok' | 'aviso' | 'error'; envio?: string;
+}
+export type Accion =
+  | { tipo: 'sistema'; id: string }
+  | { tipo: 'atajo'; tecla: string; mods: string[] }
+  | { tipo: 'texto'; texto: string; intro: boolean }
+  | { tipo: 'abrir'; destino: string }
+  | { tipo: 'tarea'; nombre: string }
+  | { tipo: 'macro'; id: string };
+export interface BotonRapido { id: string; nombre: string; icono: string; color: string; accion: Accion }
+export interface AccionCatalogo { id: string; nombre: string; icono: string; grupo: 'sonido' | 'ventanas' | 'energia'; confirmar: boolean }
+export interface Macro {
+  id: string; nombre: string; creada: number; origen: 'pc' | 'remoto' | 'manual'; velocidad: number; repeticiones: number;
+  duracion: number; n_pasos: number;
+}
+export interface MacroSonando { id: string; nombre: string; paso: number; total: number; rep: number; reps: number; velocidad: number; inicio: number }
+export interface Grabacion {
+  estado: 'cuenta' | 'grabando' | 'lista' | 'error'; donde?: 'pc' | 'remoto'; n?: number; tecla?: string;
+  id?: string; pasos?: number; segundos?: number; error?: string; lleno?: boolean;
+}
+export type Cuando =
+  | { tipo: 'una_vez'; fecha: string; hora: string }
+  | { tipo: 'diario'; hora: string }
+  | { tipo: 'semanal'; hora: string; dias: number[] }
+  | { tipo: 'cada'; minutos: number; desde?: string; hasta?: string }
+  | { tipo: 'al_iniciar' };
+export type QueProgramado = { tipo: 'tarea'; nombre: string } | { tipo: 'macro'; id: string } | { tipo: 'accion'; accion: Accion };
+export interface Programa {
+  id: string; nombre: string; que: QueProgramado; cuando: Cuando; activo: boolean; avisar: boolean; recuperar: boolean;
+  proxima: number | null; ultima: { ts: number; ok: boolean; texto: string } | null; creado: number;
+  descripcion: string; que_texto: string; esperando: boolean;
+}
+export interface Envio { id: string; ts: number; nombre: string; tam: number; para: string; de: string }
+export interface ArchivoCopiado { nombre: string; ruta: string; carpeta: boolean; tam: number }
+export interface EntradaPortapapeles {
+  id?: string; ts?: number; tipo: 'texto' | 'imagen' | 'archivos' | 'vacio'; texto?: string; recortado?: boolean;
+  ancho?: number; alto?: number; url?: string; grande?: boolean; archivos?: ArchivoCopiado[]; origen?: string;
+}
+
 export type Fase = 'cargando' | 'entrar' | 'pin' | 'lista' | 'sin_conexion' | 'remoto_off' | 'local_caducado';
 
 const MAX_LINEAS = 1500;
+function leerNumero(clave: string): number {
+  try {
+    return Number(localStorage.getItem(clave)) || 0;
+  } catch {
+    return 0;
+  }
+}
 const ESTADO_VACIO: EstadoPC = {
   ocupado: false, trabajo: null, modelo: { ok: null, texto: 'Comprobando…', descargando: false },
   diagnosticando: false, bloqueo: null, ultimo_resultado: '', ultimo_exito: null, progreso: null,
@@ -83,10 +133,25 @@ class Tienda {
   actualizacion = $state<Actualizacion | null>(null);
   ultimoFin = $state<FinTarea | null>(null);
   avisos = $state<Aviso[]>([]);
+  // extras
+  notificaciones = $state<AvisoPC[]>([]);
+  vistoHasta = $state(leerNumero('pilotopc.avisos.visto'));
+  centroAvisos = $state(false);
+  botones = $state<BotonRapido[]>([]);
+  catalogo = $state<AccionCatalogo[]>([]);
+  macros = $state<Macro[]>([]);
+  macroSonando = $state<MacroSonando | null>(null);
+  grabacion = $state<Grabacion | null>(null);
+  programas = $state<Programa[]>([]);
+  envios = $state<Envio[]>([]);
+  copiadoEnPC = $state<EntradaPortapapeles | null>(null);     // lo último que se copió en el PC (para el chip del móvil)
+  versionArchivos = $state(0);                                // sube cuando cambia algo en las carpetas del PC
+  hojaPortapapeles = $state(false);
   ahora = $state(Date.now() / 1000);
   desfase = 0;                 // reloj del PC − reloj de aquí (para el cronómetro de la tarea)
 
   esLocal = $derived(this.quien?.tipo === 'local');
+  sinLeer = $derived(this.notificaciones.filter((a) => a.ts > this.vistoHasta).length);
   ocupado = $derived(this.estado.ocupado);
 
   private ws: WebSocket | null = null;
@@ -100,6 +165,9 @@ class Tienda {
   constructor() {
     setInterval(() => (this.ahora = Date.now() / 1000), 1000);
     alFallarAuth((e) => this.alFallarAuth(e));
+    navigator.serviceWorker?.addEventListener('message', (e) => {
+      if (e.data?.t === 'ver-avisos') this.verAvisos();
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.fase === 'lista' && !this.conectado) this.conectarWs(true);
     });
@@ -220,7 +288,34 @@ class Tienda {
   }
 
   async cargarTodo() {
-    await Promise.allSettled([this.cargarConfig(), this.cargarSistema(), this.cargarTareas(), this.cargarDispositivos()]);
+    await Promise.allSettled([this.cargarConfig(), this.cargarSistema(), this.cargarTareas(), this.cargarDispositivos(),
+      this.cargarNotificaciones(), this.cargarBotones(), this.cargarMacros(), this.cargarProgramas(), this.cargarEnvios()]);
+  }
+  async cargarNotificaciones() { this.notificaciones = (await get<{ avisos: AvisoPC[] }>('/api/avisos')).avisos; }
+  async cargarBotones() {
+    const r = await get<{ botones: BotonRapido[]; catalogo: AccionCatalogo[] }>('/api/botones');
+    this.botones = r.botones;
+    this.catalogo = r.catalogo;
+  }
+  async cargarMacros() {
+    const r = await get<{ macros: Macro[]; sonando: MacroSonando | null }>('/api/macros');
+    this.macros = r.macros;
+    this.macroSonando = r.sonando;
+  }
+  async cargarProgramas() { this.programas = (await get<{ programas: Programa[] }>('/api/programas')).programas; }
+  async cargarEnvios() { this.envios = (await get<{ envios: Envio[] }>('/api/archivos/envios')).envios; }
+
+  /** Abre o cierra el centro de avisos (al abrirlo, todo queda leído). */
+  verAvisos(abrir = true) {
+    this.centroAvisos = abrir;
+    if (abrir) this.marcarLeidos();
+  }
+  marcarLeidos() {
+    const ultimo = Math.max(this.vistoHasta, ...this.notificaciones.map((a) => a.ts));
+    this.vistoHasta = ultimo;
+    try {
+      localStorage.setItem('pilotopc.avisos.visto', String(ultimo));
+    } catch { /* nada */ }
   }
   async cargarConfig() { this.config = await get<Config>('/api/config'); }
   async cargarSistema() {
@@ -336,6 +431,9 @@ class Tienda {
         if (!f.detenido) {
           this.avisar(f.ok ? 'ok' : 'aviso', f.ok ? 'Tarea terminada' : 'La tarea no se completó',
             f.resumen || f.instruccion, 6000);
+          if (leerAlTerminar() && document.visibilityState === 'visible') {
+            leerEnVozAlta((f.ok ? '' : 'No lo terminé. ') + (f.resumen || (f.ok ? 'Hecho.' : '')));
+          }
         }
         break;
       }
@@ -381,9 +479,81 @@ class Tienda {
         get<{ lineas: Linea[] }>('/api/registro').then((r) => (this.registro = r.lineas.slice(-MAX_LINEAS))).catch(() => {});
         get<EstadoPC>('/api/estado').then((e) => (this.estado = { ...ESTADO_VACIO, ...e })).catch(() => {});
         break;
+      case 'notificacion':
+        this.alNotificar(ev.aviso as AvisoPC, !!ev.silencioso);
+        break;
+      case 'notificaciones':
+        this.cargarNotificaciones().catch(() => {});
+        break;
+      case 'botones':
+        this.cargarBotones().catch(() => {});
+        break;
+      case 'macros':
+        this.cargarMacros().catch(() => {});
+        break;
+      case 'macro':
+        if (ev.estado === 'sonando') {
+          const { t: _t, estado: _e, ...m } = ev;
+          this.macroSonando = m as MacroSonando;
+        } else {
+          this.macroSonando = null;
+          if (ev.estado === 'fin' && !ev.detenida && ev.ok === false) this.avisar('aviso', 'La macro se cortó', ev.error || ev.nombre);
+        }
+        break;
+      case 'grabacion': {
+        const { t: _t, ...g } = ev;
+        this.grabacion = g as Grabacion;
+        break;
+      }
+      case 'programas':
+        this.cargarProgramas().catch(() => {});
+        break;
+      case 'archivos':
+        this.versionArchivos++;
+        break;
+      case 'envio':
+        this.envios = [ev.envio as Envio, ...this.envios.filter((e) => e.id !== ev.envio.id)];
+        break;
+      case 'envio_quitado':
+        this.envios = this.envios.filter((e) => e.id !== ev.id);
+        break;
+      case 'portapapeles':
+        this.copiadoEnPC = ev.entrada as EntradaPortapapeles;
+        break;
       case 'pong':
         break;
     }
+  }
+
+  // ------------------------------------------------- avisos del PC (campana) ----
+  private alNotificar(a: AvisoPC, silencioso: boolean) {
+    this.notificaciones = [a, ...this.notificaciones.filter((x) => x.id !== a.id)].slice(0, 100);
+    if (this.centroAvisos) this.marcarLeidos();
+    if (silencioso) return;
+    const oculta = document.visibilityState !== 'visible';
+    // en segundo plano: notificación del sistema (en la app Android las pone ella misma, sin repetirlas)
+    if (oculta && !conexion.android) this.notificarSistema(a);
+    if (!oculta) this.avisar(a.nivel === 'error' ? 'error' : a.nivel === 'aviso' ? 'aviso' : a.nivel === 'ok' ? 'ok' : 'info', a.titulo, a.texto, 6000);
+  }
+
+  private async notificarSistema(a: AvisoPC) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const opciones: NotificationOptions = { body: a.texto, tag: 'pilotopc-' + a.id, icon: './icono.png' };
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) {
+        await reg.showNotification(a.titulo, opciones);       // Chrome en Android solo deja así
+        return;
+      }
+    } catch { /* sigue abajo */ }
+    try {
+      const n = new Notification(a.titulo, opciones);
+      n.onclick = () => {
+        window.focus();
+        this.verAvisos();
+        n.close();
+      };
+    } catch { /* nada */ }
   }
 
   // --------------------------------------------------------------- avisos ----

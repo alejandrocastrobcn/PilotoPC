@@ -5,7 +5,7 @@
     deshabilitado = false, alConfirmar, alEscribir, autocompletar = 'off', ancho = true, extra, ...resto
   }: {
     valor?: string | number; etiqueta?: string; ayuda?: string; error?: string | null; tipo?: string; sufijo?: string;
-    marcador?: string; min?: number; max?: number; paso?: number | string; deshabilitado?: boolean;
+    marcador?: string; min?: number | string; max?: number | string; paso?: number | string; deshabilitado?: boolean;
     alConfirmar?: (v: string) => void; alEscribir?: (v: string) => void; autocompletar?: AutoFill;
     ancho?: boolean; extra?: Snippet; [k: string]: unknown;
   } = $props();

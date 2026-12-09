@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Check, Lock } from '@lucide/svelte';
   import { tienda } from '../../lib/tienda.svelte';
-  import { CAMPOS } from '../../lib/textos';
+  import { CAMPOS, ENCENDER_SOLO_EN_PC } from '../../lib/textos';
   import Interruptor from '../../lib/ui/Interruptor.svelte';
   import Selector from '../../lib/ui/Selector.svelte';
   import Campo from '../../lib/ui/Campo.svelte';
@@ -13,7 +13,7 @@
   const info = $derived(CAMPOS[id] ?? { etiqueta: clave });
   const tipo = $derived(tienda.config?.esquema?.[seccion]?.[clave]);
   const actual = $derived(tienda.config?.valores?.[seccion]?.[clave]);
-  const bloqueado = $derived(!tienda.esLocal && !!tienda.config?.solo_local.includes(id));
+  const bloqueado = $derived(!tienda.esLocal && (!!tienda.config?.solo_local.includes(id) || (ENCENDER_SOLO_EN_PC.has(id) && !actual)));
 
   let borrador = $state<string | number>('');
   let enfocado = false;
@@ -51,7 +51,7 @@
     if (tipo?.tipo !== 'opcion') return [];
     return tipo.valores.map((v) => ({ valor: v, etiqueta: info.opciones?.[v] ?? v }));
   });
-  const ayuda = $derived(bloqueado ? 'Solo se puede cambiar desde la ventana del PC.' : info.ayuda);
+  const ayuda = $derived(bloqueado ? (ENCENDER_SOLO_EN_PC.has(id) ? 'Solo se puede activar desde la ventana del PC.' : 'Solo se puede cambiar desde la ventana del PC.') : info.ayuda);
 </script>
 
 {#if tipo}
@@ -78,7 +78,7 @@
       </div>
     {:else}
       <Campo etiqueta={info.etiqueta} {ayuda} tipo={tipo.tipo === 'secreto' ? 'password' : 'text'} bind:valor={borrador}
-        deshabilitado={bloqueado} {error} sufijo={info.sufijo}
+        deshabilitado={bloqueado} {error} sufijo={info.sufijo} marcador={info.marcador}
         onfocus={() => (enfocado = true)} onblur={() => (enfocado = false)}
         alConfirmar={(v) => guardar(v)} />
     {/if}

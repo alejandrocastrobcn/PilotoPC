@@ -111,6 +111,8 @@ class Servidor:
         from ..tunel import Tunel
         self.tunel = Tunel(self)
         self.extras["tunel"] = self.tunel
+        from .. import extras
+        extras.crear(self)                       # avisos, portapapeles, botones, archivos, macros, programador
 
     # ---------------------------------------------------------------- propiedades ----
     @property
@@ -168,18 +170,20 @@ class Servidor:
         n.oyentes_evento.append(self.emitir)
         self.dispositivos.oyentes.append(lambda: self.emitir({"t": "dispositivos"}))
 
-    def emitir(self, ev: dict):
-        """Envía un evento a todas las pantallas conectadas. Se puede llamar desde cualquier hilo."""
+    def emitir(self, ev: dict, filtro=None):
+        """Envía un evento a las pantallas conectadas (a todas, o a las que `filtro(quien)` acepte).
+        Se puede llamar desde cualquier hilo."""
         if self.loop is None or self.loop.is_closed():
             return
         try:
-            self.loop.call_soon_threadsafe(self._difundir, ev)
+            self.loop.call_soon_threadsafe(self._difundir, ev, filtro)
         except RuntimeError:
             pass
 
-    def _difundir(self, ev: dict):
+    def _difundir(self, ev: dict, filtro=None):
         for c in list(self.clientes):
-            c.poner(ev)
+            if filtro is None or filtro(c.quien):
+                c.poner(ev)
 
     # --------------------------------------------------------------- arrancar/parar ----
     def iniciar(self, espera: float = 10.0) -> int:
@@ -195,6 +199,8 @@ class Servidor:
         if not self.puerto:
             raise RuntimeError("El servidor de PilotoPC no arrancó a tiempo.")
         self.tunel.aplicar()
+        from .. import extras
+        extras.iniciar(self)
         return self.puerto
 
     def _hilo(self):
@@ -221,6 +227,8 @@ class Servidor:
         app = web.Application(middlewares=[self._mw_seguridad, self._mw_auth], client_max_size=16 * 1024 * 1024)
         app["servidor"] = self
         rutas.registrar(app)
+        from ..extras import rutas as rutas_extras
+        rutas_extras.registrar(app)
         app.router.add_get("/ws", self._ws_eventos)
         try:
             from ..pantalla import Pantalla
@@ -316,6 +324,8 @@ class Servidor:
             await self.runner.cleanup()
 
     def detener(self):
+        from .. import extras
+        extras.detener(self)
         self.descubridor.detener()
         self.tunel.detener()
         pantalla = self.extras.get("pantalla")
@@ -462,7 +472,8 @@ class Servidor:
     @web.middleware
     async def _mw_auth(self, request: web.Request, handler):
         ruta = request.path
-        if not ruta.startswith("/api/") or ruta in RUTAS_PUBLICAS or request.method == "OPTIONS":
+        if not ruta.startswith("/api/") or ruta in RUTAS_PUBLICAS or request.method == "OPTIONS" \
+                or ruta.startswith("/api/archivos/bajar/"):      # la llave va en la dirección (caduca sola)
             return await handler(request)
         cab = request.headers.get("Authorization", "")
         token = cab[7:].strip() if cab.lower().startswith("bearer ") else None

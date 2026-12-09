@@ -7,7 +7,7 @@ from __future__ import annotations
 
 OCULTO = "••••••••"
 
-# tipo: "bool" | "texto" | "secreto" | "servidor" (https://…) | "servidor_o_vacio"
+# tipo: "bool" | "texto" | "secreto" | "servidor" (https://…) | "servidor_o_vacio" | "carpeta" (ruta completa o "")
 #       | ("opcion", [...]) | ("entero", min, max) | ("real", min, max)
 AJUSTES: dict[str, dict] = {
     "llm": {
@@ -60,6 +60,8 @@ AJUSTES: dict[str, dict] = {
         "activo": "bool",
         "permitir_captura": "bool",
         "permitir_control": "bool",
+        "permitir_archivos": "bool",
+        "permitir_portapapeles": "bool",
         "tunel": "bool",
         "aviso_en_pc": "bool",
         "puerto": ("entero", 1024, 65535),
@@ -71,6 +73,20 @@ AJUSTES: dict[str, dict] = {
         "fps": ("entero", 5, 60),
         "codec": ("opcion", ["auto", "h264", "vp8", "jpeg"]),
         "sonido": "bool",
+    },
+    "avisos": {
+        "activo": "bool",
+        "tareas": "bool",
+        "seguridad": "bool",
+        "programadas": "bool",
+        "encendido": "bool",
+    },
+    "portapapeles": {
+        "compartir": "bool",
+    },
+    "archivos": {
+        "carpeta_recibidos": "carpeta",
+        "todo_el_pc": "bool",
     },
     "actualizaciones": {
         "automaticas": "bool",
@@ -86,7 +102,9 @@ AJUSTES: dict[str, dict] = {
 }
 
 SOLO_LOCAL = {("actualizaciones", "repo"), ("actualizaciones", "rama"), ("remoto", "puerto"), ("llm", "url"),
-              ("llm", "backend"), ("remoto", "ntfy"), ("remoto", "lanzador")}
+              ("llm", "backend"), ("remoto", "ntfy"), ("remoto", "lanzador"), ("archivos", "carpeta_recibidos")}
+# desde otros dispositivos se pueden APAGAR, pero encenderlos solo desde el propio PC
+ENCENDER_SOLO_LOCAL = {("archivos", "todo_el_pc")}
 
 
 def leer(cfg: dict) -> dict:
@@ -117,6 +135,12 @@ def _convertir(tipo, v):
         v = str(v).strip()
         if len(v) > 500:
             raise ValueError("demasiado largo")
+        return v
+    if tipo == "carpeta":
+        from pathlib import Path
+        v = str(v or "").strip()
+        if v and (not Path(v).is_absolute() or len(v) > 400 or "\x00" in v):
+            raise ValueError("debe ser una carpeta completa (p. ej. D:\\Recibidos)")
         return v
     if tipo in ("servidor", "servidor_o_vacio"):
         from ..cita import servidor_valido
@@ -160,6 +184,9 @@ def validar(cambios: dict, local: bool) -> tuple[dict, dict]:
                 continue
             if (seccion, clave) in SOLO_LOCAL and not local:
                 errores[f"{seccion}.{clave}"] = "solo se puede cambiar desde el propio PC"
+                continue
+            if (seccion, clave) in ENCENDER_SOLO_LOCAL and not local and v not in (False, "false", 0, "0"):
+                errores[f"{seccion}.{clave}"] = "solo se puede encender desde el propio PC"
                 continue
             if tipo == "secreto" and v == OCULTO:
                 continue

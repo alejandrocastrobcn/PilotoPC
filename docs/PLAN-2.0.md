@@ -80,7 +80,8 @@ Navegador de otro PC
   JSON cliente→servidor: `ack` {n} (máx. 3 fotogramas en vuelo; 2 con JPEG), `config` {codecs, calidad,
   fps, monitor}, `clave`, `pausa`, `ping` y entrada: `mover`, `rel`, `boton`, `clic`, `rueda`
   (dy > 0 = arriba, como Windows), `tecla` {tecla, mods}, `tecla_abajo`/`tecla_arriba`, `texto`.
-  Cierres: 4401 sin sesión, 4403 sin permiso, 4409 cortado desde el PC, 4429 demasiadas sesiones.
+  Cierres: 4401 sin sesión, 4403 sin permiso, 4409 cortado desde el PC, 4429 demasiadas sesiones,
+  4500 no se puede capturar (PC bloqueado, pantalla apagada…).
 - Lanzador (otro ordenador, GitHub Pages `lanzador/`): QR `pilotopc://lanzador#base64url({"v":2,"t":tema,
   "k":clave,"n":nombre del navegador,"s":ntfy})`. El móvil lo escanea y llama a `POST /api/lanzador {qr}`; el PC
   publica en ese tema, cifrado con esa clave, `{"tipo":"acceso","pc","nombre","url":túnel,"codigo","cita"}`.
@@ -96,6 +97,27 @@ Navegador de otro PC
   y la dirección del túnel. Navegadores sin «Recordar» = temporales (caducan a las 12 h sin uso).
 - `/ws/sonido`: tras auth el cliente pide `{"formato":"opus"|"pcm"}`; tramas `0x05`+Opus (48 kHz estéreo)
   o `0x06`+PCM s16 (24 kHz mono). 4403 si el sonido está desactivado en Ajustes.
+- Extras (F5), todo en `piloto/extras/` colgado de `servidor.extras[...]`:
+  - Avisos: historial de 100 (`GET/DELETE /api/avisos`, `POST /api/avisos/probar`), evento `notificacion`
+    {aviso, silencioso}. Al móvil van por ntfy, tema de la cita + `_av`, cifrados con la clave de la cita (el tema
+    como dato asociado): `{"v":2,"pc","id","ts","tipo":tarea|seguridad|programada|archivo|pc,"titulo","texto",
+    "nivel":info|ok|aviso|error,"envio"?}`. Se agrupan los seguidos (≥4 s entre envíos, tope 150/día).
+  - Portapapeles: `GET/POST /api/portapapeles`, historial de 15, imágenes PNG ≤12 MB; evento `portapapeles`
+    {entrada} solo a móviles conectados (Ajustes › compartir).
+  - Botones rápidos y acciones: `/api/botones` (máx. 48), `POST /api/accion`, `/api/volumen`; acciones
+    `sistema{id}` (catálogo con `confirmar`), `atajo{tecla,mods}`, `texto{texto,intro}`, `abrir{destino}`,
+    `tarea{nombre}`, `macro{id}`. Apagar/reiniciar dejan un margen con «Cancelar» (`apagado`: epoch).
+  - Archivos: solo carpetas personales (las unidades enteras solo se encienden desde el PC). Bajar con
+    `POST /api/archivos/enlace` → URL con la llave dentro, vale 10 min (Range, gestor de descargas). Subir por
+    trozos de 4 MB (`/api/archivos/subida`, reanudable, 409 si se desfasa). «Enviar al móvil» deja un envío
+    (7 días) y un aviso `archivo` con `envio`. Miniaturas `GET /api/archivos/miniatura?ruta&lado=64–512`.
+  - Macros: `/api/macros` (máx. 200 de 20 000 pasos); grabar en el PC (`POST /api/macros/grabar`, F12
+    termina) o desde la pantalla remota (`{"t":"grabar","si"}` en `/ws/pantalla`); eventos `grabacion` y `macro`.
+  - Programador: `/api/programas` (máx. 100); cuándo: `una_vez`, `diario`, `semanal` (0 = lunes), `cada`
+    (5–10080 min, con horario opcional), `al_iniciar`; si el PC estaba apagado (>15 min tarde) se salta salvo
+    `recuperar`; si está ocupado, reintenta 30 min.
+  - Puente Android (F6): `PilotoApp.descargar(url, nombre)`, `escuchar(id)` → `window.__pilotoVoz(id, tipo,
+    texto)`, `pararEscucha()`, `hablar(texto)`, `callar()`, `copiar(texto)`, `escanear()` → `__pilotoQR`.
 
 ## Fases (todas en la rama v2)
 
@@ -107,7 +129,8 @@ Navegador de otro PC
       calidad adaptativa, sonido
 - [x] F4 Acceso desde cualquier red: cloudflared, cita ntfy, vinculación QR, dispositivos,
       seguridad (límites, registro), lanzador para otro PC (la huella va con la APK, F6)
-- [ ] F5 Extras: avisos, voz, archivos, portapapeles, botones rápidos, programador, macros
+- [x] F5 Extras: avisos (campana + ntfy cifrado), voz (dictado y lectura), archivos (explorador, subidas
+      reanudables, enviar al móvil), portapapeles, botones rápidos, programador, macros (PC y pantalla remota)
 - [ ] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos
 - [ ] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
 

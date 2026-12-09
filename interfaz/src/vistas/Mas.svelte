@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain } from '@lucide/svelte';
+  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText } from '@lucide/svelte';
   import { tienda } from '../lib/tienda.svelte';
   import { conexion } from '../lib/api';
   import Logo from '../lib/Logo.svelte';
@@ -15,6 +15,14 @@
     { href: '#/ajustes/acerca', titulo: 'Acerca de', texto: 'Versión y actualizaciones', icono: Info },
   ];
   let confirmar = $state(false);
+  const rapidas = $derived([
+    { titulo: 'Avisos', texto: tienda.sinLeer ? `${tienda.sinLeer} sin leer` : 'Lo que ha pasado en el PC', icono: Bell,
+      accion: () => tienda.verAvisos(), globo: tienda.sinLeer },
+    ...(!tienda.esLocal ? [
+      { titulo: 'Portapapeles', texto: 'Copiar y pegar entre el móvil y el PC', icono: ClipboardList, accion: () => (tienda.hojaPortapapeles = true), globo: 0 },
+      { titulo: 'Resultados', texto: 'Lo que han guardado las tareas', icono: ScrollText, accion: () => (location.hash = '#/resultados'), globo: 0 },
+    ] : []),
+  ]);
 </script>
 
 <div class="mas">
@@ -28,6 +36,18 @@
       </span>
     </div>
   </div>
+
+  <nav class="lista">
+    {#each rapidas as e (e.titulo)}
+      {@const Icono = e.icono}
+      <button onclick={e.accion}>
+        <span class="icono"><Icono size={18} /></span>
+        <span class="texto"><span>{e.titulo}</span><span class="terciario diminuto">{e.texto}</span></span>
+        {#if e.globo}<span class="globo numeros">{e.globo > 9 ? '9+' : e.globo}</span>{/if}
+        <ChevronRight size={17} class="flecha" />
+      </button>
+    {/each}
+  </nav>
 
   <nav class="lista">
     {#each entradas as e}
@@ -67,8 +87,10 @@
   .pc strong { font-size: 17px; }
   .fila-estado { display: flex; align-items: center; gap: 7px; }
   .lista { display: flex; flex-direction: column; padding: 6px; border-radius: var(--radio-l); background: var(--superficie); border: 1px solid var(--borde); }
-  .lista a { display: flex; align-items: center; gap: 13px; padding: 11px 10px; border-radius: 12px; color: var(--texto); text-decoration: none; }
-  .lista a:active { background: var(--superficie-2); }
+  .lista a, .lista button { display: flex; align-items: center; gap: 13px; padding: 11px 10px; border-radius: 12px; color: var(--texto); text-decoration: none;
+    border: 0; background: none; text-align: left; font: inherit; }
+  .lista a:active, .lista button:active { background: var(--superficie-2); }
+  .globo { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: #ef4444; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; }
   .icono { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--superficie-2); color: var(--acento); }
   .texto { flex: 1; display: flex; flex-direction: column; font-weight: 520; }
   .lista :global(.flecha) { color: var(--texto-3); }

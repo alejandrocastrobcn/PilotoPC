@@ -1,15 +1,31 @@
 <script lang="ts">
-  import { CircleCheck, CircleX, CircleStop, RotateCcw, FileText, X } from '@lucide/svelte';
+  import { CircleCheck, CircleX, CircleStop, RotateCcw, FileText, X, Volume2, VolumeX } from '@lucide/svelte';
   import { tienda } from '../../lib/tienda.svelte';
   import { NOMBRE_MODO } from '../../lib/textos';
   import { duracion } from '../../lib/formato';
   import { post } from '../../lib/api';
   import Boton from '../../lib/ui/Boton.svelte';
+  import { lecturaDisponible, leerEnVozAlta } from '../../lib/voz.svelte';
 
   const f = $derived(tienda.ultimoFin);
   const tipo = $derived(f?.detenido ? 'parada' : f?.ok ? 'ok' : 'fallo');
   const Icono = $derived(tipo === 'ok' ? CircleCheck : tipo === 'parada' ? CircleStop : CircleX);
   let repitiendo = $state(false);
+  let callar: (() => void) | null = $state(null);
+  const puedeLeer = lecturaDisponible();
+
+  function escuchar() {
+    if (callar) {
+      callar();
+      callar = null;
+      return;
+    }
+    if (!f) return;
+    const parar = leerEnVozAlta(f.resumen || (tipo === 'ok' ? 'Hecho.' : 'No lo terminó.'));
+    callar = parar;
+    // se apaga el botón al acabar (calculado por encima: ~14 caracteres por segundo)
+    setTimeout(() => { if (callar === parar) callar = null; }, Math.min(90000, 1500 + (f.resumen?.length ?? 10) * 75));
+  }
 
   async function repetir() {
     if (!f) return;
@@ -38,6 +54,9 @@
       {#if f.resumen}<p class="resumen">{f.resumen}</p>{/if}
       <div class="acciones">
         <Boton tam="s" icono={RotateCcw} cargando={repitiendo} onclick={repetir} deshabilitado={tienda.ocupado}>Repetir</Boton>
+        {#if puedeLeer && f.resumen}
+          <Boton tam="s" variante="fantasma" icono={callar ? VolumeX : Volume2} onclick={escuchar}>{callar ? 'Callar' : 'Escuchar'}</Boton>
+        {/if}
         {#if f.archivo}
           <Boton tam="s" variante="fantasma" icono={FileText} onclick={() => (location.hash = `#/resultados/${encodeURIComponent(f.archivo!)}`)}>
             Ver resultado

@@ -27,6 +27,7 @@ export interface Oyentes {
   stats?: (s: Stats) => void;
   aviso?: (texto: string) => void;
   primeraImagen?: () => void;
+  grabacion?: (g: { estado: 'grabando' | 'lista' | 'error'; id?: string; pasos?: number; segundos?: number; error?: string; lleno?: boolean }) => void;
 }
 
 type Imagen = { img: VideoFrame | ImageBitmap; n: number };
@@ -36,6 +37,7 @@ const CIERRES: Record<number, Omit<Cierre, 'codigo'>> = {
   4403: { titulo: 'El PC no deja ver su pantalla', texto: 'Actívalo en el PC: Ajustes › Acceso remoto › «Dejar ver la pantalla».', reintentar: false },
   4409: { titulo: 'El PC ha cortado la conexión', texto: 'Alguien en el PC ha pulsado «Cortar». Puedes volver a conectar cuando quieras.', reintentar: false },
   4429: { titulo: 'Demasiadas pantallas abiertas', texto: 'Ya hay 4 dispositivos viendo este PC. Cierra alguno e inténtalo otra vez.', reintentar: false },
+  4500: { titulo: 'No puedo ver la pantalla del PC', texto: 'Puede que el PC esté bloqueado o con la pantalla apagada. Desbloquéalo e inténtalo otra vez.', reintentar: false },
 };
 
 /** Qué formatos de vídeo sabe mostrar este navegador (por orden de preferencia). */
@@ -259,6 +261,9 @@ export class Visor {
       case 'aviso':
       case 'error':
         this.on.aviso?.(o.texto);
+        break;
+      case 'grabacion':
+        this.on.grabacion?.(o);
         break;
     }
   }
