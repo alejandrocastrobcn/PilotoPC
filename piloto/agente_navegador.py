@@ -58,6 +58,8 @@ Responde SOLO con un JSON con "pensamiento" (breve) y "accion" con sus parámetr
 Consejos:
 - Usa SOLO números de la lista actual: cambian cada vez que la página cambia.
 - Si algo no está en la lista, haz scroll o busca otra forma. Acepta o cierra avisos de cookies si estorban.
+- Para BUSCAR en Google (o cualquier buscador): usa "escribir" en el cuadro de búsqueda con el texto y "enter": true.
+  No escribas la búsqueda en la barra de direcciones. Después lee los resultados y termina con el dato pedido.
 - Si te piden repetir algo varias veces en la misma tarea, lleva la cuenta en "pensamiento".
 - No hagas compras, pagos, ni publiques/borres nada salvo que la tarea lo pida explícitamente.
 - Si una web pide iniciar sesión y no tienes los datos, usa "fallar" explicando que el usuario debe iniciar sesión una vez a mano
@@ -124,6 +126,46 @@ JS_OBSERVAR = r"""
   return {elementos, texto, scrollY: Math.round(window.scrollY), alto, vh, vw};
 }
 """
+
+# Avisos de cookies (p. ej. «Antes de ir a Google»): se cierran solos para que no tapen la página.
+# Solo se pulsa un botón con uno de estos textos EXACTOS y que esté dentro de un aviso que hable de cookies.
+JS_COOKIES = r"""
+() => {
+  const RECHAZAR = ['rechazar todo', 'rechazar todas', 'rechazar', 'reject all', 'decline all', 'denegar',
+                    'solo necesarias', 'solo las necesarias', 'only necessary', 'necessary only', 'no aceptar'];
+  const ACEPTAR = ['aceptar todo', 'aceptar todas', 'aceptar y cerrar', 'aceptar y continuar', 'aceptar', 'acepto',
+                   'accept all', 'accept', 'i agree', 'agree', 'permitir todas', 'allow all'];
+  const AVISO = /cookie|consentimiento|consent|antes de ir a google|before you continue/i;
+  const textoDe = b => (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const enAviso = b => {
+    for (let n = b.parentElement, i = 0; n && i < 10; n = n.parentElement, i++) {
+      const t = n.innerText || '';
+      if (t.length > 6000) return false;
+      if (AVISO.test(t)) return true;
+    }
+    return false;
+  };
+  const botones = [...document.querySelectorAll('button, [role=button], input[type=submit], input[type=button], a')]
+    .filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  for (const lista of [RECHAZAR, ACEPTAR]) {
+    for (const palabra of lista) {
+      const b = botones.find(b => textoDe(b) === palabra && enAviso(b));
+      if (b) { b.click(); return textoDe(b); }
+    }
+  }
+  return '';
+}
+"""
+
+# Envía el formulario de un <textarea> (Intro ahí solo añade un salto de línea si la web no lo gestiona).
+JS_ENVIAR = """(el) => {
+  if (el.tagName !== 'TEXTAREA') return false;
+  const f = el.form || el.closest('form');
+  if (!f || !f.getAttribute('action')) return false;
+  el.value = el.value.replace(/[\\r\\n]+$/, '');
+  if (f.requestSubmit) f.requestSubmit(); else f.submit();
+  return true;
+}"""
 
 TECLAS_PW = {"enter": "Enter", "intro": "Enter", "escape": "Escape", "esc": "Escape", "tab": "Tab",
              "tabulador": "Tab", "espacio": "Space", "space": "Space", "borrar": "Backspace",
@@ -232,12 +274,32 @@ class AgenteNavegador(AgenteBase):
             self.pagina = abiertas[-1] if abiertas else self.contexto.new_page()
         return self.pagina
 
+    def _quitar_cookies(self, p) -> bool:
+        if self.simular or not self.cn.get("cerrar_cookies", True):
+            return False
+        for marco in p.frames:
+            try:
+                boton = marco.evaluate(JS_COOKIES)
+            except Exception:
+                continue
+            if boton:
+                self.log(f"🍪 Aviso de cookies cerrado («{boton}»).")
+                self.esperar(1.2)
+                try:
+                    p.wait_for_load_state("domcontentloaded", timeout=8000)
+                except Exception:
+                    pass
+                return True
+        return False
+
     def observar(self):
         p = self._pagina_activa()
         try:
             p.wait_for_load_state("domcontentloaded", timeout=8000)
         except Exception:
             pass
+        if self._quitar_cookies(p):
+            p = self._pagina_activa()
         datos = None
         for _ in range(3):
             try:
@@ -323,7 +385,20 @@ class AgenteNavegador(AgenteBase):
             raise ValueError("falta 'url'")
         if "://" not in url and not url.startswith("about:"):
             url = "https://" + url
-        self._pagina_activa().goto(url, wait_until="domcontentloaded", timeout=45000)
+        self._pagina_activa().goto(url, wait_until="domcontentloaded", timeout=30000)
+
+    def _asegurar_envio(self, p, loc, url_antes: str):
+        """Si Intro en un cuadro multilínea (como el buscador de Google) no envió nada,
+        envía su formulario directamente."""
+        self.esperar(1.2)
+        if p.url != url_antes:
+            return
+        try:
+            enviado = loc.evaluate(JS_ENVIAR, timeout=3000)
+        except Exception:
+            return  # la página ya está cambiando: el Intro sí funcionó
+        if enviado:
+            self.log("   ↩ Intro no envió la búsqueda; la envío directamente.")
 
     def ejecutar_accion(self, accion: str, d: dict) -> str:
         p = self._pagina_activa()
@@ -348,7 +423,9 @@ class AgenteNavegador(AgenteBase):
                     p.keyboard.press("Control+a")
                     p.keyboard.type(texto, delay=20)
                 if d.get("enter"):
+                    antes = p.url
                     loc.press("Enter")
+                    self._asegurar_envio(p, loc, antes)
         elif accion == "tecla":
             if not self.simular:
                 p.keyboard.press(_tecla_pw(str(d.get("teclas") or d.get("texto") or "Enter")))

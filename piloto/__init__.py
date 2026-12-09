@@ -1,3 +1,3 @@
 """PilotoPC: un agente de IA local que maneja tu PC (escritorio, navegador y Minecraft)."""
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"

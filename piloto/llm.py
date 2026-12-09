@@ -9,8 +9,12 @@ Todo corre en tu PC: no se envía nada a Internet.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import socket
+import threading
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -21,14 +25,89 @@ class ErrorLLM(Exception):
     pass
 
 
+class Detenido(Exception):
+    """Se lanza cuando el usuario pide parar (Detener, F12, móvil…)."""
+
+
+class _Respuesta:
+    def __init__(self, estado: int, texto: str):
+        self.status_code = estado
+        self.text = texto
+
+    def json(self):
+        return json.loads(self.text)
+
+
 class ClienteLLM:
-    def __init__(self, cfg_llm: dict, log=None):
+    def __init__(self, cfg_llm: dict, log=None, parar: threading.Event | None = None):
         self.cfg = cfg_llm
         self.log = log or (lambda *a, **k: None)
+        self.parar = parar            # si se activa, se corta la petición en curso al momento
         self.sesion = requests.Session()
         self.sesion.trust_env = False  # el modelo es local: no pasar por proxies del sistema
         self._sin_think = False
         self._sin_formato = False
+        self._carga_avisada = False
+
+    # ------------------------------------------------- petición que se puede cortar ----
+    def _post(self, url: str, payload: dict, cabeceras: dict | None = None) -> _Respuesta:
+        """POST en un hilo aparte: mientras tanto se vigila «Detener» (corta la conexión, y Ollama deja de
+        generar) y se avisa en el registro de cuánto lleva pensando la IA."""
+        u = urlsplit(url)
+        espera = float(self.cfg.get("tiempo_max", 300))
+        clase = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        conexion = clase(u.hostname, u.port, timeout=espera)
+        ruta = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        cuerpo = json.dumps(payload).encode("utf-8")
+        h = {"Content-Type": "application/json", **(cabeceras or {})}
+        res: dict = {}
+
+        def trabajar():
+            try:
+                conexion.request("POST", ruta, body=cuerpo, headers=h)
+                r = conexion.getresponse()
+                res["r"] = _Respuesta(r.status, r.read().decode("utf-8", "replace"))
+            except Exception as e:  # noqa: BLE001 — se analiza abajo
+                res["e"] = e
+            finally:
+                conexion.close()
+
+        hilo = threading.Thread(target=trabajar, daemon=True)
+        t0 = time.time()
+        hilo.start()
+        aviso = 15
+        while hilo.is_alive():
+            hilo.join(0.2)
+            if self.parar is not None and self.parar.is_set():
+                try:
+                    if conexion.sock:
+                        conexion.sock.shutdown(socket.SHUT_RDWR)  # corta ya: el servidor deja de generar
+                except OSError:
+                    pass
+                raise Detenido()
+            if hilo.is_alive() and time.time() - t0 >= aviso:
+                self.log(f"   ⏳ La IA sigue pensando ({int(time.time() - t0)} s)… puedes pulsar Detener.", "info")
+                aviso += 15
+        if "e" in res:
+            e = res["e"]
+            if isinstance(e, (socket.timeout, TimeoutError)):
+                raise requests.Timeout(str(e)) from e
+            if isinstance(e, (ConnectionError, OSError, http.client.HTTPException)):
+                raise requests.ConnectionError(str(e)) from e
+            raise e
+        return res["r"]
+
+    def _avisar_carga(self, modelo: str):
+        """La primera petición carga el modelo en la gráfica: avisarlo para que no parezca colgado."""
+        if self._carga_avisada or not self.es_ollama:
+            return
+        self._carga_avisada = True
+        try:
+            cargados = [m.get("name", "") for m in self.sesion.get(self.base + "/api/ps", timeout=3).json().get("models", [])]
+        except Exception:
+            return
+        if not _modelo_en_lista(modelo, cargados):
+            self.log(f"🧠 Cargando la IA ({modelo}) en la gráfica… la primera vez tarda un poco.", "info")
 
     # ------------------------------------------------------------ util ----
     @property
@@ -161,9 +240,9 @@ class ClienteLLM:
             payload["format"] = esquema or "json"
         if not self._sin_think:
             payload["think"] = bool(self.cfg.get("pensar", False))
+        self._avisar_carga(modelo)
         try:
-            r = self.sesion.post(self.base + "/api/chat", json=payload,
-                                 timeout=(5, float(self.cfg.get("tiempo_max", 300))))
+            r = self._post(self.base + "/api/chat", payload)
         except requests.ConnectionError as e:
             raise ErrorLLM("No se puede conectar con Ollama. Ábrelo (icono de la llama) y vuelve a intentarlo.") from e
         except requests.Timeout as e:
@@ -202,8 +281,7 @@ class ClienteLLM:
             payload["response_format"] = {"type": "json_schema",
                                           "json_schema": {"name": "accion", "schema": esquema}}
         try:
-            r = self.sesion.post(self._url_openai("/chat/completions"), json=payload, headers=self._cabeceras(),
-                                 timeout=(5, float(self.cfg.get("tiempo_max", 300))))
+            r = self._post(self._url_openai("/chat/completions"), payload, self._cabeceras())
         except requests.ConnectionError as e:
             raise ErrorLLM(f"No se puede conectar con {self.base}. ¿Está el servidor del modelo encendido?") from e
         except requests.Timeout as e:

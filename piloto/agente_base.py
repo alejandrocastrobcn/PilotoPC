@@ -6,11 +6,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from .llm import ClienteLLM, ErrorLLM
-
-
-class Detenido(Exception):
-    """Se lanza cuando el usuario pide parar."""
+from .llm import ClienteLLM, Detenido, ErrorLLM  # noqa: F401 — Detenido se usa desde aquí en otros módulos
 
 
 class TareaCancelada(Exception):

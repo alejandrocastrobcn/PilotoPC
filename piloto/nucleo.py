@@ -50,7 +50,7 @@ class Nucleo:
         tareas.guardar(self.tareas)
 
     def cliente_llm(self) -> ClienteLLM:
-        return ClienteLLM(self.cfg["llm"], self.log)
+        return ClienteLLM(self.cfg["llm"], self.log, self.parar)
 
     def obtener_puente(self):
         from .agente_minecraft import PuenteBot

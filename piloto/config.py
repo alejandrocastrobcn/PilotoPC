@@ -42,6 +42,7 @@ PREDETERMINADA = {
         "canal": "chromium",          # chromium | chrome | msedge
         "ruta_ejecutable": "",
         "oculto": False,
+        "cerrar_cookies": True,       # cerrar solos los avisos de cookies (elige «Rechazar todo» si existe)
         "perfil_persistente": True,   # mantiene cookies y sesiones iniciadas
         "usar_captura": False,        # enviar también captura con etiquetas al modelo
         "url_inicial": "",
