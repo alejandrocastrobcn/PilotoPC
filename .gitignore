@@ -6,6 +6,7 @@ registros/
 perfil_navegador/
 .copia_seguridad/
 .actualizado.json
+.sesion.json
 .venv/
 __pycache__/
 *.pyc

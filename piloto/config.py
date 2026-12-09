@@ -71,11 +71,13 @@ PREDETERMINADA = {
     "actualizaciones": {
         "repo": "alejandrocastrobcn/PilotoPC",  # repositorio de GitHub de donde se actualiza
         "rama": "main",
-        "automaticas": True,          # al abrir la app, instalar sola las versiones nuevas
+        "automaticas": True,          # instalar solas las versiones nuevas
+        "cada_minutos": 30,           # mientras está abierta, cada cuánto mira si hay versión nueva
     },
     "general": {
         "tecla_parar": "f12",
         "tema": "dark",
+        "iniciar_con_windows": True,  # abrir PilotoPC (minimizado) al encender el PC
     },
 }
 

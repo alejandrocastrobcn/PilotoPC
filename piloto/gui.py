@@ -11,7 +11,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from . import VERSION, tareas
-from .config import CARPETA_RESULTADOS
+from .config import CARPETA_RESULTADOS, RAIZ
 from .llm import ErrorLLM, asegurar_ollama
 from .nucleo import MODOS, Nucleo
 
@@ -25,10 +25,11 @@ EJEMPLOS = {
     "navegador": "Ej.: Entra en YouTube, busca «música lo-fi» y pon el primer vídeo.",
     "minecraft": "Ej.: Consigue 10 troncos, craftea una mesa de trabajo y ven hasta mí.",
 }
+ARCHIVO_SESION = RAIZ / ".sesion.json"   # lo que tenías escrito, para recuperarlo tras actualizarse
 
 
 class App(ctk.CTk):
-    def __init__(self, nucleo: Nucleo | None = None):
+    def __init__(self, nucleo: Nucleo | None = None, minimizado: bool = False):
         self.nucleo = nucleo or Nucleo()
         cfg = self.nucleo.cfg
         ctk.set_appearance_mode(cfg["general"].get("tema", "dark"))
@@ -40,8 +41,13 @@ class App(ctk.CTk):
         self._minimizada_por_mi = False
         self._ultimo_modo = "navegador"
         self._auto_descarga = False
+        self._buscando_act = False
+        self._act_pendiente = False
+        self._aviso_act = False
+        self._sesion = self._leer_sesion()
         self._poner_icono()
         self._crear_widgets()
+        self._restaurar_sesion()
         self.nucleo.registro.suscribir(lambda e: self.after(0, self._pintar_linea, e))
         self.nucleo.oyentes_estado.append(lambda ocupado: self.after(0, self._al_cambiar_estado, ocupado))
         self.nucleo.oyentes_config.append(lambda: self.after(0, self._refrescar_minecraft))
@@ -50,14 +56,28 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
         self.after(300, self.comprobar_modelo)
         self.after(800, self._avisar_si_actualizado)
-        self.after(4000, lambda: self.buscar_actualizacion(automatica=True))
+        self.after(4000, self._revisar_actualizaciones)
+        self.after(1500, self._aplicar_inicio_windows)
         if cfg["remoto"].get("activo"):
             self.after(500, lambda: self._activar_remoto(True))
         self.log("👋 Bienvenido a PilotoPC. Todo se ejecuta en tu PC con tu propio modelo de IA (sin créditos).")
+        if minimizado:
+            self.iconify()
+
+    def mostrar(self):
+        """Trae la ventana al frente (p. ej. si la abres otra vez desde el icono)."""
+        self._minimizada_por_mi = False
+        self.deiconify()
+        self.lift()
+        try:
+            self.attributes("-topmost", True)
+            self.after(300, lambda: self.attributes("-topmost", False))
+            self.focus_force()
+        except tk.TclError:
+            pass
 
     # ---------------------------------------------------------------- UI ----
     def _poner_icono(self):
-        from .config import RAIZ
         ico = RAIZ / "piloto" / "web" / "icono.ico"
         png = RAIZ / "piloto" / "web" / "icono.png"
         try:
@@ -100,7 +120,9 @@ class App(ctk.CTk):
         self._tab_navegador(self.tabs.tab("🌐 Navegador"))
         self._tab_minecraft(self.tabs.tab("⛏️ Minecraft"))
         self._tab_movil(self.tabs.tab("📱 Móvil"))
-        self.tabs.set("🌐 Navegador")
+        # Una sola llamada a set(): dos seguidas (<100 ms) dejan la pestaña en blanco en customtkinter
+        pestana = self._sesion.get("pestana")
+        self.tabs.set(pestana if pestana in PESTANAS else "🌐 Navegador")
 
         # Instrucción
         marco = ctk.CTkFrame(self, fg_color="transparent")
@@ -289,6 +311,26 @@ class App(ctk.CTk):
                           "menú ⋮ → «Añadir a pantalla de inicio» y tendrás PilotoPC como una app. Si Windows pregunta,\n"
                           "permite el acceso en «Redes privadas». Fuera de casa: mira el LEEME (Tailscale)."
                      ).grid(row=3, column=1, sticky="w", pady=(6, 0))
+        self.chk_inicio = ctk.CTkCheckBox(t, text="Abrir PilotoPC al encender el PC (minimizado), así el móvil siempre conecta",
+                                          command=self._cambiar_inicio_windows)
+        if self.nucleo.cfg["general"].get("iniciar_con_windows", True):
+            self.chk_inicio.select()
+        self.chk_inicio.grid(row=4, column=1, sticky="w", pady=(8, 0))
+
+    def _cambiar_inicio_windows(self):
+        self.nucleo.cfg["general"]["iniciar_con_windows"] = bool(self.chk_inicio.get())
+        self.nucleo.guardar_config()
+        self._aplicar_inicio_windows(avisar=True)
+
+    def _aplicar_inicio_windows(self, avisar: bool = False):
+        from .sistema import inicio_con_windows
+        activo = bool(self.nucleo.cfg["general"].get("iniciar_con_windows", True))
+        error = inicio_con_windows(activo)
+        if error:
+            self.log(f"⚠ No pude cambiar el inicio con Windows: {error}", "aviso")
+        elif avisar:
+            self.log("✅ PilotoPC se abrirá solo al encender el PC." if activo
+                     else "PilotoPC ya no se abrirá al encender el PC.")
 
     # --------------------------------------------------------- remoto ----
     def _activar_remoto(self, activo: bool):
@@ -425,6 +467,9 @@ class App(ctk.CTk):
         self.btn_detener.configure(state="normal" if ocupado else "disabled")
         if not ocupado:
             self._restaurar()
+            if self._act_pendiente:
+                self._act_pendiente = False
+                self.after(5000, lambda: self.buscar_actualizacion(automatica=True))
 
     def _restaurar(self):
         if self._minimizada_por_mi:
@@ -569,41 +614,119 @@ class App(ctk.CTk):
             for n in info.get("notas") or []:
                 self.log(f"   {n}")
 
+    def _revisar_actualizaciones(self):
+        """Al abrir y luego cada X minutos: si hay versión nueva, se instala sola (nunca en mitad de una tarea)."""
+        self.buscar_actualizacion(automatica=True)
+        minutos = max(5, _entero(self.nucleo.cfg.get("actualizaciones", {}).get("cada_minutos", 30), 30))
+        self.after(minutos * 60_000, self._revisar_actualizaciones)
+
     def buscar_actualizacion(self, automatica: bool = False):
-        ca = self.nucleo.cfg.get("actualizaciones", {})
+        ca = dict(self.nucleo.cfg.get("actualizaciones", {}))
         if automatica and not ca.get("automaticas", True):
             return
-        if self.nucleo.ocupado:
+        if self._buscando_act:
             if not automatica:
+                messagebox.showinfo("PilotoPC", "Ya estoy buscando actualizaciones.")
+            return
+        if self.nucleo.ocupado:
+            if automatica:
+                self._act_pendiente = True
+            else:
                 messagebox.showinfo("PilotoPC", "Espera a que termine la tarea en marcha.")
             return
+        self._buscando_act = True
 
         def tarea():
             from .actualizar import ErrorActualizacion, descargar_e_instalar, hay_actualizacion
+            n = self.nucleo
+            reiniciar = False
             try:
                 nueva = hay_actualizacion(ca)
                 if not nueva:
                     if not automatica:
                         self.log(f"✅ Ya tienes la última versión ({VERSION}).", "resultado")
                     return
-                if self.nucleo.ocupado:
-                    self.log(f"ℹ Hay una versión nueva ({nueva}); se instalará al terminar la tarea y reabrir.")
+                n.bloqueo = "PilotoPC se está actualizando; vuelve a intentarlo en unos segundos."
+                if n.ocupado:  # justo empezó una tarea: mejor al terminar
+                    n.bloqueo = None
+                    self._act_pendiente = True
+                    self.log(f"ℹ Hay una versión nueva ({nueva}); se instalará al terminar la tarea.")
                     return
                 self.log(f"⬆ Nueva versión {nueva} disponible (tienes la {VERSION}). Actualizando…", "titulo")
                 cambios = descargar_e_instalar(ca, self.log)
+                reiniciar = True
                 self.after(0, self._reiniciar_para_actualizar, cambios)
-            except ErrorActualizacion as e:
-                self.log(f"⚠ Actualización: {e}", "aviso")
             except Exception as e:
-                self.log(f"⚠ No se pudo actualizar: {e}", "aviso")
+                if not automatica or not self._aviso_act:  # sin internet: avisar una vez, no cada media hora
+                    self._aviso_act = True
+                    texto = f"Actualización: {e}" if isinstance(e, ErrorActualizacion) else f"No se pudo actualizar: {e}"
+                    self.log(f"⚠ {texto}", "aviso")
+            finally:
+                if not reiniciar:
+                    n.bloqueo = None
+                self._buscando_act = False
 
         threading.Thread(target=tarea, daemon=True).start()
 
     def _reiniciar_para_actualizar(self, cambios):
         from .actualizar import relanzar
         self.log("🔄 Reiniciando PilotoPC para terminar la actualización…", "titulo")
-        relanzar(cambios)
+        self._guardar_sesion()
+        minimizada = self._esta_minimizada() and not self._minimizada_por_mi
+        relanzar(cambios, argumentos=["--minimizado"] if minimizada else [])
         self.after(1200, self._cerrar_sin_preguntar)
+
+    def _esta_minimizada(self) -> bool:
+        try:
+            return self.state() in ("iconic", "withdrawn") or not self.winfo_viewable()
+        except tk.TclError:
+            return False
+
+    def _guardar_sesion(self):
+        import json
+        try:
+            datos = {"pestana": self.tabs.get(), "ultimo_modo": self._ultimo_modo,
+                     "instruccion": self.txt_instr.get("1.0", "end").rstrip("\n"),
+                     "repeticiones": self.ent_reps.get(), "intervalo": self.ent_intervalo.get(),
+                     "max_pasos": self.ent_pasos.get(), "simular": bool(self.chk_simular.get())}
+            ARCHIVO_SESION.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _leer_sesion() -> dict:
+        import json
+        if not ARCHIVO_SESION.exists():
+            return {}
+        try:
+            datos = json.loads(ARCHIVO_SESION.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            datos = {}
+        try:
+            ARCHIVO_SESION.unlink()
+        except OSError:
+            pass
+        return datos if isinstance(datos, dict) else {}
+
+    def _restaurar_sesion(self):
+        d = self._sesion
+        if not d:
+            return
+        try:
+            if d.get("ultimo_modo") in MODOS:
+                self._ultimo_modo = d["ultimo_modo"]
+            self._al_cambiar_pestana()
+            if d.get("instruccion"):
+                self.txt_instr.insert("1.0", d["instruccion"])
+            for ent, clave in ((self.ent_reps, "repeticiones"), (self.ent_intervalo, "intervalo"),
+                               (self.ent_pasos, "max_pasos")):
+                if str(d.get(clave, "")).strip():
+                    ent.delete(0, "end")
+                    ent.insert(0, str(d[clave]))
+            if d.get("simular"):
+                self.chk_simular.select()
+        except Exception:
+            pass
 
     def _cerrar_sin_preguntar(self):
         try:
@@ -704,12 +827,16 @@ class VentanaAjustes(ctk.CTkToplevel):
         titulo("General")
         campo("Tecla de parada", "general", "tecla_parar", ayuda="f12, f10, pause… (funciona aunque la ventana esté minimizada)")
         campo("Tema", "general", "tema", "opcion", ["dark", "light", "system"])
+        campo("Abrir al encender el PC", "general", "iniciar_con_windows", "bool",
+              ayuda="Se abre minimizado. Útil para usarlo desde el móvil cuando quieras.")
         campo("Puerto del control remoto", "remoto", "puerto")
         titulo("Actualizaciones")
         campo("Repositorio de GitHub", "actualizaciones", "repo",
               ayuda="usuario/repositorio (vacío = alejandrocastrobcn/PilotoPC)")
         campo("Rama", "actualizaciones", "rama")
-        campo("Automáticas", "actualizaciones", "automaticas", "bool", ayuda="Instalar solas las versiones nuevas al abrir")
+        campo("Automáticas", "actualizaciones", "automaticas", "bool",
+              ayuda="Instalar solas las versiones nuevas (nunca en mitad de una tarea)")
+        campo("Revisar cada (min)", "actualizaciones", "cada_minutos", ayuda="Mientras PilotoPC está abierto")
 
         botones = ctk.CTkFrame(self, fg_color="transparent")
         botones.pack(fill="x", padx=12, pady=(0, 12))
@@ -757,6 +884,11 @@ class VentanaAjustes(ctk.CTkToplevel):
                         v = actual
             cfg[seccion][clave] = v
         self.app.nucleo.guardar_config()
+        self.app._aplicar_inicio_windows()
+        if cfg["general"].get("iniciar_con_windows", True):
+            self.app.chk_inicio.select()
+        else:
+            self.app.chk_inicio.deselect()
         ctk.set_appearance_mode(cfg["general"].get("tema", "dark"))
         self.app.log("⚙ Ajustes guardados.")
         self.app.comprobar_modelo()
@@ -780,8 +912,12 @@ def _abrir_carpeta(ruta):
         subprocess.Popen(["xdg-open", str(ruta)])
 
 
-def main():
+def main(minimizado: bool = False):
     from .control import activar_dpi
+    from .sistema import InstanciaUnica
+    instancia = InstanciaUnica()
+    if not instancia.adquirir() and InstanciaUnica.avisar_a_la_abierta():
+        return  # ya estaba abierto: lo hemos traído al frente
     activar_dpi()
     if sys.platform.startswith("win"):
         try:  # icono propio en la barra de tareas (y no el de Python)
@@ -789,5 +925,9 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PilotoPC.App")
         except Exception:
             pass
-    app = App()
-    app.mainloop()
+    app = App(minimizado=minimizado)
+    instancia.al_avisar = lambda: app.after(0, app.mostrar)
+    try:
+        app.mainloop()
+    finally:
+        instancia.liberar()

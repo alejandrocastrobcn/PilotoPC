@@ -31,6 +31,7 @@ class Nucleo:
         self.oyentes_config = []          # funciones() cuando el núcleo cambia la configuración solo
         self.ultimo_resultado: str = ""
         self.remoto = None
+        self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
         self._teclado = None
 
     # ------------------------------------------------------------ util ----
@@ -80,6 +81,8 @@ class Nucleo:
         """Lanza un trabajo en segundo plano. Devuelve un error o None."""
         if self.ocupado:
             return "Ya hay una tarea en marcha. Detenla primero."
+        if self.bloqueo:
+            return self.bloqueo
         modo = trabajo.get("modo")
         if modo not in MODOS:
             return f"Modo desconocido: {modo}"

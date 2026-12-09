@@ -18,9 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import VERSION
 from .util import abrir_mss, imagen_a_jpeg
 
 WEB = Path(__file__).resolve().parent / "web"
+ARRANQUE = secrets.token_hex(4)  # cambia cada vez que se abre PilotoPC: el móvil sabe que debe empezar de cero
 
 
 def ip_local() -> str:
@@ -178,6 +180,8 @@ class _Manejador(BaseHTTPRequestHandler):
                 "tareas": [{"nombre": x["nombre"], "modo": x.get("modo")} for x in n.tareas],
                 "captura": bool(self.remoto.cfg.get("permitir_captura", True)),
                 "minecraft_submodo": n.cfg["minecraft"].get("submodo"),
+                "version": VERSION,
+                "arranque": ARRANQUE,
             })
         if u.path == "/api/captura":
             if not self._auth(q):

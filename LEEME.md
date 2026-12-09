@@ -131,6 +131,10 @@ vuelve al juego en menos de 3 segundos. F12 lo para.
    el PIN. Si lo abres a mano, escribe la dirección que aparece (por ejemplo `http://192.168.1.50:8765`) y el PIN.
 3. En el navegador del móvil: menú **⋮ → Añadir a pantalla de inicio**. Tendrás un icono de PilotoPC como si fuera una app.
 
+PilotoPC **se abre solo (minimizado) al encender el PC**, así el móvil siempre puede conectar. Si no lo quieres, quita
+la casilla *Abrir PilotoPC al encender el PC* en la pestaña Móvil. Si abres el icono estando ya abierto, no se abre
+otra copia: sale al frente la ventana que ya tenías.
+
 Desde el móvil puedes enviar órdenes en cualquier modo, lanzar tareas guardadas, ver el registro en directo, **ver la
 pantalla del PC** y **detenerlo**.
 
@@ -150,7 +154,7 @@ cabecera `X-Pin: <PIN>` (o `?pin=` en la URL):
 | Método y ruta | Para qué |
 |---|---|
 | `POST /api/login` `{"pin"}` | Comprobar el PIN |
-| `GET /api/estado?desde=<id>` | ¿Está ocupado?, registro nuevo desde ese id, tareas guardadas |
+| `GET /api/estado?desde=<id>` | ¿Está ocupado?, registro nuevo desde ese id, tareas guardadas, `version` y `arranque` (cambia si PilotoPC se reinicia) |
 | `POST /api/ejecutar` `{"modo","instruccion","repeticiones","intervalo","escuchar"}` | Lanzar una orden |
 | `POST /api/tarea` `{"nombre"}` | Lanzar una tarea guardada |
 | `POST /api/detener` | Parar |
@@ -161,7 +165,9 @@ cabecera `X-Pin: <PIN>` (o `?pin=` en la URL):
 PilotoPC se actualiza solo desde el repositorio de GitHub `alejandrocastrobcn/PilotoPC` (ya viene configurado):
 
 1. No tienes que hacer nada. Si algún día cambias de repositorio, cámbialo en **⚙ Ajustes → Actualizaciones**.
-2. Cada vez que abras la app, si hay una versión nueva en GitHub, se descarga, se instala y PilotoPC se reinicia solo.
+2. Al abrir la app y luego **cada 30 minutos** mientras está abierta, mira si hay una versión nueva en GitHub. Si la hay,
+   se descarga, se instala y PilotoPC se reinicia solo (nunca en mitad de una tarea: espera a que termine).
+   Lo que tenías escrito se recupera, y el panel del móvil se reconecta solo.
    Verás en el registro: «PilotoPC se ha actualizado de la versión X a la Y».
 3. **Nunca se tocan tus datos**: ajustes, tareas, resultados, registros, sesiones del navegador ni el modelo de IA.
    Antes de cambiar nada se guarda una copia de los archivos anteriores en `.copia_seguridad` (las 5 últimas).

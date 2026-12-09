@@ -75,7 +75,7 @@
   <section id="vistaApp" class="oculto">
     <header>
       <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><use href="#logo"/></svg>
-      <h1>PilotoPC</h1>
+      <h1>PilotoPC <small id="version" style="font-size:11px;font-weight:400;color:var(--suave)"></small></h1>
       <span class="estado"><span class="punto" id="punto"></span><span id="txtEstado">…</span></span>
     </header>
 
@@ -135,6 +135,7 @@
   const $ = (id) => document.getElementById(id);
   let pin = localStorage.getItem('piloto_pin') || '';
   let modo = localStorage.getItem('piloto_modo') || 'navegador';
+  let arranque = null, version = null;
   let ultimoId = 0, ocupado = false, verPantalla = false, temporizador = null, permiteCaptura = true;
 
   // PIN incluido en el QR: ?pin=123456
@@ -186,7 +187,15 @@
 
   async function actualizar() {
     try {
-      const { datos } = await api('/api/estado?desde=' + ultimoId);
+      let { datos } = await api('/api/estado?desde=' + ultimoId);
+      if (arranque && datos.arranque && datos.arranque !== arranque) {
+        // PilotoPC se ha reiniciado (p. ej. tras actualizarse)
+        if (version && datos.version !== version) { location.reload(); return; }
+        ultimoId = 0; $('registro').innerHTML = '';
+        datos = (await api('/api/estado?desde=0')).datos;
+      }
+      arranque = datos.arranque || arranque; version = datos.version || version;
+      $('version').textContent = version ? 'v' + version : '';
       ocupado = datos.ocupado; permiteCaptura = datos.captura;
       $('punto').className = 'punto ' + (ocupado ? 'ocupado' : 'libre');
       $('txtEstado').textContent = ocupado ? ('trabajando · ' + (datos.trabajo && datos.trabajo.modo || '')) : 'libre';

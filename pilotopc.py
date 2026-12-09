@@ -40,13 +40,14 @@ def main():
     p.add_argument("--comprobar", action="store_true", help="comprueba la conexión con el modelo")
     p.add_argument("--remoto", action="store_true", help="arranca solo el control remoto para el móvil")
     p.add_argument("--actualizar", action="store_true", help="busca e instala la última versión desde GitHub")
+    p.add_argument("--minimizado", action="store_true", help="abre la ventana minimizada (al encender el PC)")
     args = p.parse_args()
 
     sin_ventana = args.modo or args.tarea or args.comprobar or args.remoto or args.actualizar
     if not sin_ventana:
         try:
             from piloto.gui import main as gui_main
-            gui_main()
+            gui_main(minimizado=args.minimizado)
         except Exception as e:  # con pythonw no hay consola: guardar y avisar
             import traceback
             from pathlib import Path

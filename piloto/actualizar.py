@@ -34,7 +34,7 @@ MARCA = RAIZ / ".actualizado.json"
 
 # Nunca se sobrescriben ni se borran
 PRESERVAR = ("config.json", "tareas.json", "resultados", "registros", "perfil_navegador", ".venv", ".copia_seguridad",
-             ".actualizado.json", ".git", "minecraft_bot/node_modules", "minecraft_bot/cache_auth",
+             ".actualizado.json", ".sesion.json", ".git", "minecraft_bot/node_modules", "minecraft_bot/cache_auth",
              "minecraft_bot/package-lock.json")
 # Carpetas de código donde se eliminan los archivos que ya no existen en la versión nueva
 SINCRONIZAR = ("piloto/", "instalador/")
@@ -173,11 +173,11 @@ def _python_ventana() -> str:
     return str(exe)
 
 
-def relanzar(cambios: dict, abrir_ventana: bool = True):
+def relanzar(cambios: dict, abrir_ventana: bool = True, argumentos: list[str] | None = None):
     """Lanza un proceso aparte que espera a que se cierre esta app, instala
-    dependencias si hace falta y vuelve a abrir PilotoPC."""
+    dependencias si hace falta y vuelve a abrir PilotoPC (con `argumentos`)."""
     args = [_python_consola(), "-m", "piloto.actualizar", "--finalizar", str(os.getpid()),
-            json.dumps({**cambios, "abrir": abrir_ventana})]
+            json.dumps({**cambios, "abrir": abrir_ventana, "argumentos": argumentos or []})]
     flags = 0
     if sys.platform.startswith("win"):
         flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
@@ -222,7 +222,8 @@ def _finalizar(pid: int, cambios: dict):
                                  "notas": notas}, ensure_ascii=False), encoding="utf-8")
     if cambios.get("abrir", True):
         flags = subprocess.DETACHED_PROCESS if sys.platform.startswith("win") else 0
-        subprocess.Popen([_python_ventana(), str(RAIZ / "pilotopc.py")], cwd=str(RAIZ), creationflags=flags,
+        extra = [str(a) for a in cambios.get("argumentos") or [] if str(a).startswith("--")]
+        subprocess.Popen([_python_ventana(), str(RAIZ / "pilotopc.py"), *extra], cwd=str(RAIZ), creationflags=flags,
                          close_fds=True)
 
 
