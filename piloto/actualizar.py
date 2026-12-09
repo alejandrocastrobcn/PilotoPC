@@ -68,7 +68,8 @@ def _urls(cfg_act: dict) -> tuple[str, str]:
 def version_remota(cfg_act: dict) -> str:
     url_version, _ = _urls(cfg_act)
     try:
-        r = requests.get(url_version, timeout=15, headers={"Cache-Control": "no-cache"})
+        r = requests.get(url_version, timeout=15, headers={"Cache-Control": "no-cache"},
+                         params={"nocache": int(time.time())})  # GitHub guarda copias unos minutos
     except requests.RequestException as e:
         raise ErrorActualizacion(f"Sin conexión con GitHub: {e.__class__.__name__}") from e
     if r.status_code == 404:
@@ -91,7 +92,7 @@ def descargar_e_instalar(cfg_act: dict, log=print) -> dict:
     _, url_zip = _urls(cfg_act)
     log("⬇ Descargando la versión nueva…")
     try:
-        r = requests.get(url_zip, timeout=120)
+        r = requests.get(url_zip, timeout=120, params={"nocache": int(time.time())})
         r.raise_for_status()
     except requests.RequestException as e:
         raise ErrorActualizacion(f"No se pudo descargar la actualización: {e}") from e
@@ -109,6 +110,9 @@ def descargar_e_instalar(cfg_act: dict, log=print) -> dict:
         nuevo = candidatos[0]
         m = re.search(r'VERSION\s*=\s*["\']([^"\']+)["\']', (nuevo / "piloto" / "__init__.py").read_text(encoding="utf-8"))
         version_nueva = m.group(1) if m else "?"
+        if _tupla(version_nueva) <= _tupla(VERSION):  # la caché de GitHub aún da la versión vieja: no tocar nada
+            raise ErrorActualizacion(f"GitHub aún está preparando la versión nueva (la descarga trae la {version_nueva}); "
+                                     "lo intentaré más tarde.")
 
         def igual(rel):
             a, b = RAIZ / rel, nuevo / rel
