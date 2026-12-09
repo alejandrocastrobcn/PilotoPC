@@ -17,6 +17,10 @@ android {
         versionName versionApp.versionName as String
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
     signingConfigs {
         // Clave fija para que cada versión nueva se instale encima de la anterior (app de uso personal)
         pilotopc {
@@ -65,6 +69,8 @@ android {
 }
 
 dependencies {
+    // Lector de QR (solo usa la cámara del sistema y zxing; sin AndroidX)
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testImplementation 'junit:junit:4.13.2'
     // org.json de verdad para las pruebas en la JVM (el de Android solo existe en el teléfono)
     testImplementation 'org.json:json:20250517'

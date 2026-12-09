@@ -1,570 +1,1155 @@
 package com.pilotopc.movil;
 
-import com.pilotopc.movil.nucleo.Descubridor;
-
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebResourceError;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.LinkedHashSet;
+import com.pilotopc.movil.nucleo.Acciones;
+import com.pilotopc.movil.nucleo.Buscador;
+import com.pilotopc.movil.nucleo.Controlador;
+import com.pilotopc.movil.nucleo.Pasarela;
+import com.pilotopc.movil.nucleo.PcGuardado;
+import com.pilotopc.movil.nucleo.Vinculo;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.SecureRandom;
+import java.util.Collections;
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PilotoPC para Android: encuentra tu PC en la WiFi y abre su panel de control.
- * Todo el panel vive en el PC (se actualiza con él); esta app solo lo encuentra, lo recuerda y lo muestra.
+ * PilotoPC para Android 2.0: una sola pantalla (WebView) que enseña el lanzador de la app o la interfaz del PC,
+ * las dos servidas por la pasarela local (http://127.0.0.1:47613): contexto seguro y mismo origen.
+ *
+ * <p>El cerebro (qué PC, por dónde, cuándo cambiar de camino) es {@link Controlador}; lo que las páginas pueden
+ * pedir es {@link Acciones}, con permisos según la página a la vista. Aquí solo va lo que necesita Android.
  */
 public class MainActivity extends Activity {
-    private static final int FONDO = Color.parseColor("#0f1115");
-    private static final int PANEL = Color.parseColor("#181b22");
-    private static final int BORDE = Color.parseColor("#262a34");
-    private static final int TEXTO = Color.parseColor("#e7e9ee");
-    private static final int SUAVE = Color.parseColor("#9aa1ae");
-    private static final int ACENTO = Color.parseColor("#3b82f6");
+    /** El PC cuya interfaz está a la vista ahora (para no duplicar sus avisos en notificaciones). */
+    static volatile String pcEnPantalla;
+
+    private static final int PUERTO = 47613;
+    /** Tras este rato en segundo plano, se vuelve a pedir la huella. */
+    static final long BLOQUEO_MS = 60_000;
+    private static final int PIDE_QR = 11;
+    private static final int PIDE_ARCHIVOS = 12;
+    private static final int PERMISO_MICRO = 13;
+    private static final int PERMISO_AVISOS = 14;
+    private static final int PERMISO_ESCRIBIR = 15;
+    private static final int FONDO = Color.parseColor("#0B0D12");
+    private static final String PC = "pc";
+    private static final String LANZADOR = "lanzador";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fondo = Executors.newCachedThreadPool();
-    private SharedPreferences prefs;
-
+    private FrameLayout raiz;
     private WebView web;
-    private ScrollView vistaBusqueda;
-    private ProgressBar rueda;
-    private TextView estado;
-    private TextView detalle;
-    private LinearLayout lista;
-    private EditText direccion;
+    private String secreto;
+    private Pasarela pasarela;
+    private Controlador c;
+    private Acciones acciones;
+    private Huella huella;
+    private Voz voz;
+    private Red red;
 
-    private Descubridor.Pc pcActual;
-    private int busqueda;                 // para descartar resultados de búsquedas antiguas
-    private boolean reconectando;
-    private boolean avisadoVersion;
+    /** Ruta de la página a la vista («/_app/», «/»…); null si no es de la pasarela. La lee el hilo del puente. */
+    private volatile String ruta;
+    /** Lo último que se pidió cargar (PC o LANZADOR), para no recargar lo que ya está. */
+    private String pedida;
+    private String fase = "";
+    private boolean visible;
+    private long fondoDesde;
+    /** Se abrió otra pantalla a propósito (lector, archivos, huella): al volver no es «volver del fondo». */
+    private boolean esperandoOtraApp;
+    private boolean huellaAuto;
+    private boolean completa;
+    private ValueCallback<Uri[]> archivos;
+    private String qrId;
+    private String vozPendiente;
+    private String[] descargaPendiente;
+    private String abrirPendiente;
+    private String pcPendiente;
+    private String vinculoPendiente;
 
     // ------------------------------------------------------------------ ciclo de vida ----
-
     @Override
     protected void onCreate(Bundle guardado) {
         super.onCreate(guardado);
-        prefs = getSharedPreferences("pilotopc", MODE_PRIVATE);
-        construirVistas();
-        if (!abrirEnlace(getIntent())) {
-            arrancar();
+        raiz = new FrameLayout(this);
+        raiz.setBackgroundColor(FONDO);
+        setContentView(raiz);
+        huella = new Huella(this);
+        voz = new Voz(this, (id, tipo, texto) -> ui.post(() -> js("window.__pilotoVoz&&window.__pilotoVoz(" + q(id) + ","
+                + q(tipo) + "," + q(texto) + ")")));
+        secreto = aleatorio();
+        try {
+            pasarela = new Pasarela(PUERTO, secreto, this::archivoDeLaApp, (d, motivo) -> {
+                Controlador x = c;
+                if (x != null) x.sinConexion();
+            }, null);
+        } catch (IOException e) {
+            Log.e(App.LOG, "Pasarela", e);
+            fatal("PilotoPC no puede arrancar (" + e.getMessage() + "). Cierra la app y vuelve a abrirla.");
+            return;
         }
+        c = new Controlador(new Telefono(), pasarela, new Buscador(t -> Log.i(App.LOG, t)));
+        acciones = new Acciones(c, pasarela, new Nativo());
+        red = new Red(this, () -> {
+            Controlador x = c;
+            if (x != null) x.redCambiada();
+        });
+        crearWeb();
+        Actualizador.limpiar(this);
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setCookie(pasarela.base(), pasarela.galleta(), ok -> {
+            cm.flush();
+            if (isFinishing() || isDestroyed()) return;
+            cargar(LANZADOR);
+            c.arrancar();
+            red.empezar();
+            entrante(getIntent());
+        });
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        abrirEnlace(intent);
+        if (c == null) return;
+        entrante(intent);
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        web.onResume();
-        if (pcActual != null && web.getVisibility() == View.VISIBLE) {
-            comprobarConexion();  // al volver a la app: ¿sigue el PC donde estaba?
-        }
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+        if (web != null) web.onResume();
+        if (c == null) return;
+        long fuera = fondoDesde > 0 ? SystemClock.elapsedRealtime() - fondoDesde : 0;
+        // Volver de una pantalla abierta a propósito (lector, archivos…) no cuenta, salvo que se tarde muchísimo
+        if (fuera > BLOQUEO_MS && (!esperandoOtraApp || fuera > 10 * BLOQUEO_MS)) c.bloquear();
+        fondoDesde = 0;
+        if (Controlador.BLOQUEADO.equals(fase)) pedirHuella(true);
+        AvisosServicio.actualizar(this);      // por si se cambió el permiso en los ajustes del móvil
+        avisarAjustes();
+        actualizarPcEnPantalla();
     }
 
     @Override
-    protected void onPause() {
-        web.onPause();
-        super.onPause();
+    protected void onStop() {
+        visible = false;
+        fondoDesde = SystemClock.elapsedRealtime();
+        pcEnPantalla = null;
+        huellaAuto = false;                   // al volver se vuelve a pedir sola
+        if (voz != null) voz.parar();
+        if (web != null) web.onPause();      // la página pasa a «oculta»: la pantalla remota deja de pedir vídeo
+        super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        pcEnPantalla = null;
+        if (red != null) red.parar();
+        if (voz != null) voz.cerrar();
+        if (c != null) c.cerrar();
+        if (pasarela != null) pasarela.close();
         fondo.shutdownNow();
-        web.destroy();
+        if (archivos != null) archivos.onReceiveValue(null);
+        if (web != null) {
+            raiz.removeView(web);
+            web.destroy();
+            web = null;
+        }
         super.onDestroy();
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (web.getVisibility() == View.VISIBLE && web.canGoBack()) {
-            web.goBack();
-        } else if (web.getVisibility() != View.VISIBLE && pcActual != null) {
-            mostrarPanel();
-        } else {
+        if (web == null) {
             super.onBackPressed();
-        }
-    }
-
-    // ------------------------------------------------------------------------ flujo ----
-
-    /** Al abrir: probar el último PC; si no está, buscar en la WiFi. */
-    private void arrancar() {
-        String host = prefs.getString("host", null);
-        int puerto = prefs.getInt("puerto", Descubridor.PUERTO_WEB);
-        if (host == null) {
-            buscar(false);
             return;
         }
-        mostrarBusqueda("Conectando con " + prefs.getString("nombre", host) + "…", "", true);
-        final int id = ++busqueda;
-        fondo.execute(() -> {
-            Descubridor.Pc pc = Descubridor.hola(host, puerto, 1500);
-            ui.post(() -> {
-                if (id != busqueda) {
-                    return;
-                }
-                if (pc != null) {
-                    conectar(pc, null);
-                } else {
-                    buscar(true);
-                }
-            });
-        });
+        // La página decide (cerrar un diálogo, salir de pantalla completa, volver a Inicio…); si no, al fondo
+        web.evaluateJavascript("(function(){try{return window.__pilotoAtras?!!window.__pilotoAtras():false}catch(e){return false}})()",
+                r -> {
+                    if (!"true".equals(r)) moveTaskToBack(true);
+                });
     }
 
-    /** Busca PilotoPC en la WiFi y se conecta solo si lo tiene claro. */
-    private void buscar(boolean trasFallo) {
-        String nombreGuardado = prefs.getString("nombre", null);
-        mostrarBusqueda(trasFallo && nombreGuardado != null
-                        ? "Buscando " + nombreGuardado + " en tu WiFi…"
-                        : "Buscando tu PC en la WiFi…",
-                "Asegúrate de que PilotoPC está abierto en el PC y que el interruptor de la pestaña «Móvil» está activado.",
-                true);
-        final int id = ++busqueda;
-        final int puertoGuardado = prefs.getInt("puerto", Descubridor.PUERTO_WEB);
-        fondo.execute(() -> {
-            List<Descubridor.Pc> pcs = Descubridor.buscar(puertoGuardado);
-            ui.post(() -> {
-                if (id == busqueda) {
-                    resultados(pcs, nombreGuardado);
-                }
-            });
-        });
-    }
-
-    private void resultados(List<Descubridor.Pc> pcs, String nombreGuardado) {
-        if (nombreGuardado != null) {
-            for (Descubridor.Pc pc : pcs) {
-                if (nombreGuardado.equals(pc.nombre)) {  // el mismo PC, quizá con otra IP
-                    conectar(pc, null);
-                    return;
-                }
-            }
-        }
-        Set<String> nombres = new LinkedHashSet<>();
-        for (Descubridor.Pc pc : pcs) {
-            nombres.add(pc.nombre);
-        }
-        if (nombres.size() == 1) {
-            conectar(pcs.get(0), null);
-            return;
-        }
-        if (pcs.isEmpty()) {
-            mostrarBusqueda("No encuentro tu PC",
-                    "• Abre PilotoPC en el PC y activa el interruptor de la pestaña «Móvil».\n"
-                            + "• El móvil tiene que estar en la misma WiFi que el PC.\n"
-                            + "• Si Windows preguntó por el Firewall, permite «Redes privadas».\n"
-                            + "• O escribe abajo la dirección que aparece en la pestaña «Móvil».",
-                    false);
-            return;
-        }
-        mostrarBusqueda("Elige tu PC", "He encontrado varios PilotoPC en esta WiFi:", false);
-        for (Descubridor.Pc pc : pcs) {
-            Button b = boton(pc.nombre + "   ·   " + pc.host, false);
-            b.setOnClickListener(v -> conectar(pc, null));
-            lista.addView(b, anchoTotal());
+    @Override
+    protected void onActivityResult(int peticion, int codigo, Intent datos) {
+        super.onActivityResult(peticion, codigo, datos);
+        esperandoOtraApp = false;
+        if (huella.resultado(peticion, codigo)) return;
+        if (peticion == PIDE_QR) {
+            String texto = codigo == RESULT_OK && datos != null ? datos.getStringExtra(EscanerActivity.TEXTO) : null;
+            responderQr(texto);
+        } else if (peticion == PIDE_ARCHIVOS) {
+            ValueCallback<Uri[]> cb = archivos;
+            archivos = null;
+            if (cb != null) cb.onReceiveValue(codigo == RESULT_OK ? elegidos(datos) : null);
         }
     }
 
-    private void conectarManual() {
-        String[] hp = Descubridor.separarDireccion(direccion.getText().toString());
-        if (hp == null) {
-            Toast.makeText(this, "Escribe la dirección como aparece en el PC, p. ej. 192.168.1.50:8765",
-                    Toast.LENGTH_LONG).show();
-            return;
+    @Override
+    public void onRequestPermissionsResult(int peticion, String[] permisos, int[] resultados) {
+        super.onRequestPermissionsResult(peticion, permisos, resultados);
+        boolean si = resultados.length > 0 && resultados[0] == PackageManager.PERMISSION_GRANTED;
+        if (peticion == PERMISO_MICRO) {
+            String id = vozPendiente;
+            vozPendiente = null;
+            if (id == null) return;
+            if (si) voz.escuchar(id);
+            else voz.sinPermiso(id);
+        } else if (peticion == PERMISO_AVISOS) {
+            AvisosServicio.actualizar(this);
+            avisarAjustes();
+        } else if (peticion == PERMISO_ESCRIBIR) {
+            String[] d = descargaPendiente;
+            descargaPendiente = null;
+            if (d == null) return;
+            if (si) descargarYa(d[0], d[1]);
+            else toast("Sin permiso para guardar en Descargas.");
         }
-        String pin = Uri.parse(direccion.getText().toString().trim().startsWith("http")
-                ? direccion.getText().toString().trim() : "http://x/").getQueryParameter("pin");
-        String host = hp[0];
-        int puerto = Integer.parseInt(hp[1]);
-        mostrarBusqueda("Conectando con " + host + "…", "", true);
-        final int id = ++busqueda;
-        fondo.execute(() -> {
-            Descubridor.Pc pc = Descubridor.hola(host, puerto, 3000);
-            ui.post(() -> {
-                if (id != busqueda) {
-                    return;
-                }
-                if (pc != null) {
-                    conectar(pc, pin);
-                } else {
-                    mostrarBusqueda("No hay respuesta en " + host + ":" + puerto,
-                            "Revisa la dirección, que PilotoPC esté abierto y que el control desde el móvil esté activado.",
-                            false);
-                }
-            });
-        });
     }
 
-    /** Abre un enlace http://IP:8765/?pin=… (por ejemplo, al escanear el QR del PC con la cámara). */
-    private boolean abrirEnlace(Intent intent) {
-        Uri u = intent == null ? null : intent.getData();
-        if (u == null || u.getHost() == null || !"http".equalsIgnoreCase(u.getScheme())) {
-            return false;
-        }
-        int puerto = u.getPort() > 0 ? u.getPort() : Descubridor.PUERTO_WEB;
-        String pin = u.getQueryParameter("pin");
-        String host = u.getHost();
-        mostrarBusqueda("Conectando con " + host + "…", "", true);
-        final int id = ++busqueda;
-        fondo.execute(() -> {
-            Descubridor.Pc pc = Descubridor.hola(host, puerto, 3000);
-            ui.post(() -> {
-                if (id != busqueda) {
-                    return;
-                }
-                if (pc != null) {
-                    conectar(pc, pin);
-                } else {
-                    buscar(false);
-                }
-            });
-        });
-        return true;
-    }
-
-    private void conectar(Descubridor.Pc pc, String pin) {
-        ++busqueda;
-        boolean mismoPc = pcActual != null && pcActual.clave().equals(pc.clave());
-        pcActual = pc;
-        prefs.edit().putString("host", pc.host).putInt("puerto", pc.puerto).putString("nombre", pc.nombre).apply();
-        String url = pc.url();
-        if (pin != null && !pin.isEmpty()) {
-            url += "?pin=" + Uri.encode(pin);
-        }
-        mostrarPanel();
-        if (!mismoPc || pin != null || web.getUrl() == null) {
-            web.loadUrl(url);
-        }
-        avisarVersionNueva(pc);
-    }
-
-    /** El panel avisa de que lleva un rato sin respuesta (o volvemos a la app): ¿ha cambiado el PC de IP? */
-    private void comprobarConexion() {
-        if (reconectando || pcActual == null) {
-            return;
-        }
-        reconectando = true;
-        final Descubridor.Pc antes = pcActual;
-        fondo.execute(() -> {
-            Descubridor.Pc pc = Descubridor.hola(antes.host, antes.puerto, 2000);
-            if (pc != null) {
-                ui.post(() -> reconectando = false);
-                return;
-            }
-            List<Descubridor.Pc> pcs = Descubridor.buscar(antes.puerto);
-            ui.post(() -> {
-                reconectando = false;
-                for (Descubridor.Pc otro : pcs) {
-                    if (otro.nombre.equals(antes.nombre) && !otro.clave().equals(antes.clave())) {
-                        Toast.makeText(this, antes.nombre + " ha cambiado de dirección: reconectando", Toast.LENGTH_SHORT).show();
-                        conectar(otro, null);
-                        return;
-                    }
-                }
-                // sigue sin aparecer: el panel muestra «sin conexión» y reintenta solo
-            });
-        });
-    }
-
-    private void cambiarDePc() {
-        prefs.edit().remove("host").remove("nombre").apply();
-        pcActual = null;
-        web.loadUrl("about:blank");
-        web.clearHistory();
-        buscar(false);
-    }
-
-    private void avisarVersionNueva(Descubridor.Pc pc) {
-        if (avisadoVersion || pc.apkVersion <= versionCode()) {
-            return;
-        }
-        avisadoVersion = true;
-        new AlertDialog.Builder(this)
-                .setTitle("Nueva versión de la app")
-                .setMessage("Tu PC tiene la versión " + (pc.apkNombre.isEmpty() ? String.valueOf(pc.apkVersion) : pc.apkNombre)
-                        + " de la app PilotoPC (tienes la " + versionNombre() + ").\n\n"
-                        + "Pulsa «Descargar» y después abre el archivo para instalarla. No perderás nada.")
-                .setPositiveButton("Descargar", (d, w) -> abrirFuera(Uri.parse(pc.url() + "app.apk")))
-                .setNegativeButton("Ahora no", null)
-                .show();
-    }
-
-    // ------------------------------------------------------------------------ vistas ----
-
+    // ------------------------------------------------------------------------ WebView ----
     @SuppressLint("SetJavaScriptEnabled")
-    private void construirVistas() {
-        FrameLayout raiz = new FrameLayout(this);
-        raiz.setBackgroundColor(FONDO);
-        raiz.setFitsSystemWindows(true);
-
+    private void crearWeb() {
         web = new WebView(this);
         web.setBackgroundColor(FONDO);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);       // el sonido del PC empieza solo
         s.setAllowFileAccess(false);
-        s.setUserAgentString(s.getUserAgentString() + " PilotoPCApp/" + versionNombre());
-        web.addJavascriptInterface(new Puente(), "PilotoApp");
+        s.setAllowContentAccess(false);
+        s.setSupportMultipleWindows(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setGeolocationEnabled(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        // Letra del sistema más grande: se respeta, pero sin romper el diseño
+        float escala = getResources().getConfiguration().fontScale;
+        s.setTextZoom(Math.max(100, Math.min(120, Math.round(escala * 100))));
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);   // todo es local: nada que consultar
+        s.setUserAgentString(s.getUserAgentString() + " PilotoPCApp/" + App.version(this));
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
+        web.addJavascriptInterface(new PuenteWeb(), "PilotoApp");
         web.setWebViewClient(new Cliente());
-        web.setDownloadListener((url, agente, disposicion, tipo, largo) -> abrirFuera(Uri.parse(url)));
-        web.setVisibility(View.GONE);
-        raiz.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        vistaBusqueda = new ScrollView(this);
-        vistaBusqueda.setFillViewport(true);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(24), dp(48), dp(24), dp(24));
-        vistaBusqueda.addView(col);
-
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        logo.setContentDescription("PilotoPC");
-        col.addView(logo, new LinearLayout.LayoutParams(dp(84), dp(84)));
-
-        TextView titulo = texto("PilotoPC", 26, TEXTO);
-        titulo.setTypeface(Typeface.DEFAULT_BOLD);
-        titulo.setPadding(0, dp(8), 0, dp(20));
-        col.addView(titulo);
-
-        rueda = new ProgressBar(this);
-        col.addView(rueda, new LinearLayout.LayoutParams(dp(40), dp(40)));
-
-        estado = texto("", 18, TEXTO);
-        estado.setTypeface(Typeface.DEFAULT_BOLD);
-        estado.setGravity(Gravity.CENTER);
-        estado.setPadding(0, dp(14), 0, dp(6));
-        col.addView(estado, anchoTotal());
-
-        detalle = texto("", 14, SUAVE);
-        detalle.setLineSpacing(0, 1.2f);
-        col.addView(detalle, anchoTotal());
-
-        lista = new LinearLayout(this);
-        lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(0, dp(12), 0, 0);
-        col.addView(lista, anchoTotal());
-
-        Button otraVez = boton("Buscar otra vez", true);
-        otraVez.setOnClickListener(v -> buscar(false));
-        LinearLayout.LayoutParams lp = anchoTotal();
-        lp.topMargin = dp(16);
-        col.addView(otraVez, lp);
-
-        TextView ayuda = texto("¿No aparece? Escribe la dirección que sale en la pestaña «Móvil» del PC:", 13, SUAVE);
-        ayuda.setPadding(0, dp(28), 0, dp(6));
-        col.addView(ayuda, anchoTotal());
-
-        direccion = new EditText(this);
-        direccion.setHint("192.168.1.50:8765");
-        direccion.setHintTextColor(Color.parseColor("#5c6370"));
-        direccion.setTextColor(TEXTO);
-        direccion.setSingleLine(true);
-        direccion.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        direccion.setImeOptions(EditorInfo.IME_ACTION_GO);
-        direccion.setBackground(fondoRedondeado(Color.parseColor("#10131a"), BORDE));
-        direccion.setPadding(dp(14), dp(12), dp(14), dp(12));
-        direccion.setOnEditorActionListener((v, accion, ev) -> {
-            if (accion == EditorInfo.IME_ACTION_GO
-                    || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_UP)) {
-                conectarManual();
-                return true;
-            }
-            return false;
+        web.setWebChromeClient(new Cromo());
+        web.setDownloadListener((url, agente, disposicion, tipo, largo) -> {
+            if (enPc()) acciones.descargar(url, URLUtil.guessFileName(url, disposicion, tipo));
         });
-        col.addView(direccion, anchoTotal());
-
-        Button conectar = boton("Conectar", false);
-        conectar.setOnClickListener(v -> conectarManual());
-        LinearLayout.LayoutParams lp2 = anchoTotal();
-        lp2.topMargin = dp(8);
-        col.addView(conectar, lp2);
-
-        TextView version = texto("App " + versionNombre(), 12, Color.parseColor("#5c6370"));
-        version.setPadding(0, dp(24), 0, 0);
-        col.addView(version);
-
-        raiz.addView(vistaBusqueda, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(raiz);
+        raiz.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void mostrarBusqueda(String titulo, String texto, boolean buscando) {
-        web.setVisibility(View.GONE);
-        vistaBusqueda.setVisibility(View.VISIBLE);
-        rueda.setVisibility(buscando ? View.VISIBLE : View.GONE);
-        estado.setText(titulo);
-        detalle.setText(texto);
-        detalle.setVisibility(texto.isEmpty() ? View.GONE : View.VISIBLE);
-        lista.removeAllViews();
+    /** Enseña la interfaz del PC o el lanzador (si ya está, no recarga). */
+    private void cargar(String que) {
+        if (web == null || que.equals(pedida)) return;
+        pedida = que;
+        web.loadUrl(pasarela.base() + (PC.equals(que) ? "/" : "/_app/"));
     }
 
-    private void mostrarPanel() {
-        vistaBusqueda.setVisibility(View.GONE);
-        web.setVisibility(View.VISIBLE);
-    }
-
-    private TextView texto(String t, int sp, int color) {
-        TextView v = new TextView(this);
-        v.setText(t);
-        v.setTextColor(color);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        v.setGravity(Gravity.CENTER_HORIZONTAL);
-        return v;
-    }
-
-    private Button boton(String t, boolean secundario) {
-        Button b = new Button(this);
-        b.setText(t);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        b.setTextColor(secundario ? TEXTO : Color.WHITE);
-        b.setBackground(fondoRedondeado(secundario ? PANEL : ACENTO, secundario ? BORDE : ACENTO));
-        b.setPadding(dp(16), dp(12), dp(16), dp(12));
-        b.setStateListAnimator(null);
-        return b;
-    }
-
-    private GradientDrawable fondoRedondeado(int color, int borde) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(12));
-        g.setStroke(dp(1), borde);
-        return g;
-    }
-
-    private LinearLayout.LayoutParams anchoTotal() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
-        return lp;
-    }
-
-    private int dp(int v) {
-        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
-    }
-
-    // ---------------------------------------------------------------------- utilidades ----
-
-    private void abrirFuera(Uri u) {
+    private InputStream archivoDeLaApp(String r) throws IOException {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, u));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No hay ningún navegador para abrir " + u, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private PackageInfo paquete() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0);
-        } catch (PackageManager.NameNotFoundException e) {
+            return getAssets().open("app/" + r);
+        } catch (FileNotFoundException e) {
             return null;
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private int versionCode() {
-        PackageInfo p = paquete();
-        if (p == null) {
-            return 0;
-        }
-        return Build.VERSION.SDK_INT >= 28 ? (int) p.getLongVersionCode() : p.versionCode;
+    private boolean esNuestra(Uri u) {
+        return u != null && "http".equals(u.getScheme()) && "127.0.0.1".equals(u.getHost()) && pasarela != null
+                && u.getPort() == pasarela.puerto();
     }
 
-    private String versionNombre() {
-        PackageInfo p = paquete();
-        return p == null || p.versionName == null ? "?" : p.versionName;
+    private void verPagina(String url) {
+        Uri u = url == null ? null : Uri.parse(url);
+        if (esNuestra(u)) {
+            String p = u.getPath();
+            ruta = p == null || p.isEmpty() ? "/" : p;
+            pedida = Acciones.esLanzador(ruta) ? LANZADOR : PC;
+        } else {
+            ruta = null;
+        }
+        actualizarPcEnPantalla();
     }
 
-    private boolean esDelPc(Uri u) {
-        return pcActual != null && u != null && pcActual.host.equalsIgnoreCase(u.getHost())
-                && (u.getPort() > 0 ? u.getPort() : 80) == pcActual.puerto;
+    private boolean enLanzador() {
+        String r = ruta;
+        return r != null && Acciones.esLanzador(r);
     }
 
-    /** Lo que el panel web puede pedir a la app (solo se carga el panel de tu PC). */
-    private final class Puente {
-        @JavascriptInterface
-        public void cambiarPC() {
-            ui.post(MainActivity.this::cambiarDePc);
-        }
-
-        @JavascriptInterface
-        public void sinConexion() {
-            ui.post(MainActivity.this::comprobarConexion);
-        }
-
-        @JavascriptInterface
-        public String version() {
-            return versionNombre();
-        }
+    private boolean enPc() {
+        String r = ruta;
+        return r != null && !Acciones.esLanzador(r);
     }
 
     private final class Cliente extends WebViewClient {
         @Override
-        public boolean shouldOverrideUrlLoading(WebView vista, WebResourceRequest peticion) {
-            Uri u = peticion.getUrl();
-            if (esDelPc(u) && !u.getPath().endsWith(".apk")) {
-                return false;
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            if (esNuestra(u)) return false;
+            String s = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (s.equals("pilotopc")) {
+                vinculoEntrante(u.toString());
+            } else if ((s.equals("http") || s.equals("https") || s.equals("mailto")) && req.hasGesture()) {
+                abrirFuera(u);                                  // enlaces a fuera (GitHub…): al navegador
             }
-            abrirFuera(u);  // enlaces de fuera y descargas: en el navegador
             return true;
         }
 
+        /** Nada fuera de la pasarela: ni scripts, ni imágenes, ni rastreadores. */
         @Override
-        public void onReceivedError(WebView vista, WebResourceRequest peticion, WebResourceError error) {
-            if (!peticion.isForMainFrame() || pcActual == null) {
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            String s = u.getScheme() == null ? "" : u.getScheme();
+            if ((s.equals("http") || s.equals("https")) && !esNuestra(u)) {
+                return new WebResourceResponse("text/plain", "utf-8", 403, "Prohibido", Collections.emptyMap(),
+                        new ByteArrayInputStream(new byte[0]));
+            }
+            return null;
+        }
+
+        @Override
+        public void onPageStarted(WebView v, String url, android.graphics.Bitmap icono) {
+            verPagina(url);
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView v, String url, boolean recarga) {
+            verPagina(url);
+        }
+
+        @Override
+        public void onPageFinished(WebView v, String url) {
+            v.clearHistory();                                   // «atrás» nunca vuelve a la página anterior
+            if (enPc() && abrirPendiente != null) llamarAbrir(0);
+            if (enLanzador()) {
+                if (completa) ponerPantallaCompleta(false, false);
+                pantallaEncendida(false);
+            }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detalle) {
+            // El motor de la página se cerró (memoria): otra WebView, sin cerrar la app
+            if (v != web) return true;
+            raiz.removeView(web);
+            web.destroy();
+            web = null;
+            ruta = null;
+            pedida = null;
+            crearWeb();
+            cargar(Controlador.CONECTADO.equals(c.fase()) && !c.bloqueado() ? PC : LANZADOR);
+            return true;
+        }
+    }
+
+    private final class Cromo extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+            if (archivos != null) archivos.onReceiveValue(null);
+            archivos = cb;
+            Intent i = p.createIntent();
+            if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                esperandoOtraApp = true;
+                startActivityForResult(i, PIDE_ARCHIVOS);
+                return true;
+            } catch (ActivityNotFoundException e) {
+                archivos = null;
+                esperandoOtraApp = false;
+                toast("No hay ninguna app para elegir archivos.");
+                return false;
+            }
+        }
+
+        /** Cámara, micrófono…: la página nunca los pide directamente (la voz y el QR van por la app). */
+        @Override
+        public void onPermissionRequest(PermissionRequest p) {
+            p.deny();
+        }
+
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage m) {
+            if (BuildConfig.DEBUG) Log.d(App.LOG, "web: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+            return true;
+        }
+    }
+
+    private static Uri[] elegidos(Intent datos) {
+        if (datos == null) return null;
+        ClipData cd = datos.getClipData();
+        if (cd != null && cd.getItemCount() > 0) {
+            Uri[] l = new Uri[cd.getItemCount()];
+            for (int n = 0; n < l.length; n++) l[n] = cd.getItemAt(n).getUri();
+            return l;
+        }
+        return datos.getData() == null ? null : new Uri[]{datos.getData()};
+    }
+
+    // ------------------------------------------------------------- del núcleo a Android ----
+    private final class Telefono implements Controlador.Plataforma {
+        @Override
+        public String leer() {
+            return Almacen.leer(MainActivity.this);
+        }
+
+        @Override
+        public void guardar(String json) {
+            Almacen.guardar(MainActivity.this, json);
+        }
+
+        @Override
+        public void estado(String json) {
+            ui.post(() -> alEstado(json));
+        }
+
+        @Override
+        public void abrirPc() {
+            ui.post(() -> cargar(PC));
+        }
+
+        @Override
+        public void abrirLanzador() {
+            ui.post(() -> {
+                if (completa) ponerPantallaCompleta(false, false);
+                pantallaEncendida(false);
+                cargar(LANZADOR);
+            });
+        }
+
+        @Override
+        public boolean hayWifi() {
+            return Red.hayWifi(MainActivity.this);
+        }
+
+        @Override
+        public String nombreMovil() {
+            return App.nombreMovil(MainActivity.this);
+        }
+
+        @Override
+        public String modelo() {
+            return App.modelo();
+        }
+
+        @Override
+        public boolean huellaActiva() {
+            return Almacen.huella(MainActivity.this) && Huella.posible(MainActivity.this);
+        }
+
+        @Override
+        public int versionCode() {
+            return App.versionCode(MainActivity.this);
+        }
+
+        @Override
+        public void pcsCambiados(List<PcGuardado> pcs) {
+            AvisosServicio.actualizar(MainActivity.this);
+            if (!pcs.isEmpty()) ui.post(MainActivity.this::pedirPermisoAvisosUnaVez);
+        }
+
+        @Override
+        public void log(String texto) {
+            Log.i(App.LOG, texto);
+        }
+    }
+
+    private void alEstado(String json) {
+        String antes = fase;
+        try {
+            fase = new JSONObject(json).optString("fase");
+        } catch (Exception e) {
+            fase = "";
+        }
+        if (enLanzador()) js("window.__pilotoApp&&window.__pilotoApp(" + q(json) + ")");
+        if (Controlador.BLOQUEADO.equals(fase)) {
+            if (!antes.equals(fase)) huellaAuto = false;
+            if (visible) pedirHuella(true);
+        } else if (Controlador.BLOQUEADO.equals(antes)) {
+            // Recién desbloqueado: lo que esperaba a la huella
+            String v = vinculoPendiente;
+            vinculoPendiente = null;
+            if (v != null) vinculoEntrante(v);
+            String p = pcPendiente;
+            pcPendiente = null;
+            if (p != null) abrirAvisos(p);
+        }
+        actualizarPcEnPantalla();
+    }
+
+    private void actualizarPcEnPantalla() {
+        PcGuardado a = c == null ? null : c.actual();
+        pcEnPantalla = visible && enPc() && Controlador.CONECTADO.equals(fase) && a != null ? a.pc : null;
+    }
+
+    // ------------------------------------------------------------------------ huella ----
+    private void pedirHuella(boolean sola) {
+        if (sola && huellaAuto) return;                         // una vez sola; luego con el botón
+        if (!c.bloqueado() || huella.pidiendo()) return;
+        huellaAuto = true;
+        esperandoOtraApp = true;
+        huella.pedir("Desbloquear PilotoPC", "Usa tu huella o el bloqueo de pantalla del móvil", new Huella.Resultado() {
+            @Override
+            public void ok() {
+                esperandoOtraApp = false;
+                c.desbloqueado();
+            }
+
+            @Override
+            public void no(String motivo) {
+                esperandoOtraApp = false;
+                if (motivo != null) toast(motivo);
+            }
+        });
+    }
+
+    private void cambiarHuella(boolean si) {
+        if (si) {
+            if (Huella.posible(this)) Almacen.huella(this, true);
+            else toast("Pon primero un bloqueo de pantalla (PIN, patrón o huella) en los ajustes del móvil.");
+            avisarAjustes();
+            return;
+        }
+        esperandoOtraApp = true;
+        huella.pedir("Quitar la huella", "Confirma que eres tú", new Huella.Resultado() {
+            @Override
+            public void ok() {
+                esperandoOtraApp = false;
+                Almacen.huella(MainActivity.this, false);
+                avisarAjustes();
+            }
+
+            @Override
+            public void no(String motivo) {
+                esperandoOtraApp = false;
+                if (motivo != null) toast(motivo);
+                avisarAjustes();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------------ avisos ----
+    private void cambiarAvisos(boolean si) {
+        Almacen.avisos(this, si);
+        if (si && !AvisosServicio.permitido(this)) {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    && (!Almacen.permisoAvisosPedido(this) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                Almacen.permisoAvisosPedido(this, true);
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISO_AVISOS);
                 return;
             }
-            vista.loadUrl("about:blank");
-            String nombre = pcActual.nombre;
-            pcActual = null;
-            mostrarBusqueda("Se perdió la conexión con " + nombre, "", true);
-            ui.postDelayed(() -> buscar(true), 600);
+            abrirAjustesAvisos();                               // ya se dijo que no: solo desde los ajustes
         }
+        AvisosServicio.actualizar(this);
+        avisarAjustes();
+    }
+
+    private void pedirPermisoAvisosUnaVez() {
+        if (Build.VERSION.SDK_INT < 33 || !visible || !Almacen.avisos(this) || Almacen.permisoAvisosPedido(this)) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        Almacen.permisoAvisosPedido(this, true);
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISO_AVISOS);
+    }
+
+    private void abrirAjustesAvisos() {
+        Intent i;
+        if (Build.VERSION.SDK_INT >= 26) {
+            i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        } else {
+            i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        }
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            toast("Permite las notificaciones de PilotoPC en los ajustes del móvil.");
+        }
+    }
+
+    /** Los ajustes de «Esta app» cambiaron (huella, avisos…): que la interfaz del PC lo vea. */
+    private void avisarAjustes() {
+        if (acciones != null && enPc()) {
+            js("window.__pilotoAjustesApp&&window.__pilotoAjustesApp(" + q(acciones.ajustesApp()) + ")");
+        }
+    }
+
+    /** Tocar una notificación de aviso: entrar en ese PC y abrir su campana. */
+    private void abrirAvisos(String pc) {
+        if (pc == null) return;
+        if (c.bloqueado()) {
+            pcPendiente = pc;
+            return;
+        }
+        abrirPendiente = "avisos";
+        PcGuardado a = c.actual();
+        if (a != null && a.pc.equals(pc) && Controlador.CONECTADO.equals(c.fase())) {
+            if (enPc()) llamarAbrir(0);
+            else cargar(PC);
+        } else {
+            c.conectar(pc);
+        }
+    }
+
+    private void llamarAbrir(int intento) {
+        if (web == null || abrirPendiente == null) return;
+        String que = abrirPendiente;
+        web.evaluateJavascript("(function(){if(window.__pilotoAbrir){window.__pilotoAbrir(" + q(que) + ");return true}return false})()",
+                r -> {
+                    if ("true".equals(r)) abrirPendiente = null;
+                    else if (intento < 20) ui.postDelayed(() -> llamarAbrir(intento + 1), 500);
+                    else abrirPendiente = null;
+                });
+    }
+
+    // ------------------------------------------------------------- lo que llega de fuera ----
+    private void entrante(Intent i) {
+        if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String a = i.getAction();
+        if (Actualizador.INSTALADO.equals(a)) {
+            String m = Actualizador.resultado(this, i);
+            if (m != null) toast(m);
+        } else if (AvisosServicio.ABRIR_AVISO.equals(a)) {
+            abrirAvisos(i.getStringExtra(AvisosServicio.EXTRA_PC));
+        } else if (Intent.ACTION_VIEW.equals(a) && i.getData() != null && "pilotopc".equals(i.getData().getScheme())) {
+            vinculoEntrante(i.getDataString());
+        }
+        setIntent(new Intent(Intent.ACTION_MAIN));            // no repetirlo si se recrea la actividad
+    }
+
+    /** Un enlace «pilotopc://vincular#…» (QR leído con la cámara del sistema): preguntar antes de vincular. */
+    private void vinculoEntrante(String texto) {
+        Vinculo v;
+        try {
+            v = Vinculo.leer(texto);
+        } catch (Vinculo.NoVale e) {
+            toast(e.getMessage());
+            return;
+        }
+        if (c.bloqueado()) {
+            vinculoPendiente = texto;
+            return;
+        }
+        new AlertDialog.Builder(this, R.style.Tema_Dialogo)
+                .setTitle("¿Vincular con «" + v.nombre + "»?")
+                .setMessage("Este móvil podrá ver y controlar ese PC. Hazlo solo si es tuyo y acabas de abrir su código.")
+                .setPositiveButton("Vincular", (d, w) -> c.vincular(texto))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void abrirFuera(Uri u) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            toast("No hay ningún navegador para abrir el enlace.");
+        }
+    }
+
+    // ------------------------------------------------------------ cosas del teléfono ----
+    @SuppressWarnings("deprecation")
+    private void ponerPantallaCompleta(boolean si, boolean horizontal) {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ic = w.getInsetsController();
+            if (ic != null) {
+                if (si) {
+                    ic.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    ic.hide(WindowInsets.Type.systemBars());
+                } else {
+                    ic.show(WindowInsets.Type.systemBars());
+                }
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(si ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE : 0);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = si ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            w.setAttributes(lp);
+        }
+        setRequestedOrientation(si && horizontal ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        completa = si;
+    }
+
+    private void pantallaEncendida(boolean si) {
+        if (si) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void escanear(String id) {
+        if (qrId != null) responderQr(null);                   // uno a la vez
+        if (c.bloqueado()) {
+            ui.post(() -> js("window.__pilotoQR&&window.__pilotoQR(" + q(id) + ",null)"));
+            return;
+        }
+        qrId = id;
+        Intent i = new Intent(this, EscanerActivity.class);
+        if (enLanzador()) {
+            i.putExtra("titulo", "Escanea el código de tu PC");
+            i.putExtra("pista", "En el PC: PilotoPC › Dispositivos › Vincular un móvil");
+        } else {
+            i.putExtra("titulo", "Escanea el código");
+            i.putExtra("pista", "Apunta a la pantalla donde se ve el código QR.");
+        }
+        esperandoOtraApp = true;
+        startActivityForResult(i, PIDE_QR);
+    }
+
+    private void responderQr(String texto) {
+        String id = qrId;
+        qrId = null;
+        if (id != null) js("window.__pilotoQR&&window.__pilotoQR(" + q(id) + "," + (texto == null ? "null" : q(texto)) + ")");
+    }
+
+    private void descargar(String url, String nombre) {
+        if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            descargaPendiente = new String[]{url, nombre};
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, PERMISO_ESCRIBIR);
+            return;
+        }
+        descargarYa(url, nombre);
+    }
+
+    private void descargarYa(String url, String nombre) {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        if (dm == null) {
+            toast("Este móvil no tiene gestor de descargas.");
+            return;
+        }
+        try {
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                    .setTitle(nombre)
+                    .setDescription("Desde tu PC")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "PilotoPC/" + nombre);
+            dm.enqueue(r);
+            toast("Descargando «" + nombre + "» en Descargas › PilotoPC");
+        } catch (RuntimeException e) {
+            Log.w(App.LOG, "Descarga", e);
+            toast("No se pudo descargar: " + e.getMessage());
+        }
+    }
+
+    private void actualizar() {
+        Buscador.Ruta r = c.ruta();
+        String base;
+        String galleta = "";
+        if (pasarela.destino() != null) {
+            base = pasarela.base();
+            galleta = Pasarela.GALLETA + "=" + secreto;
+        } else if (r != null) {
+            base = r.base;
+        } else {
+            toast("Entra en tu PC para traer la versión nueva.");
+            return;
+        }
+        toast("Trayendo la versión nueva del PC…");
+        String b = base;
+        String g = galleta;
+        fondo.execute(() -> Actualizador.actualizar(this, b, g, error -> ui.post(() -> {
+            if (error != null) toast(error);
+        })));
+    }
+
+    private String leerPortapapeles() {
+        try {
+            ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData d = cb == null ? null : cb.getPrimaryClip();
+            if (d == null || d.getItemCount() == 0) return "";
+            CharSequence t = d.getItemAt(0).coerceToText(this);
+            return t == null ? "" : t.toString();
+        } catch (RuntimeException e) {
+            Log.w(App.LOG, "Portapapeles", e);
+            return "";
+        }
+    }
+
+    private void copiar(String texto) {
+        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb == null) return;
+        cb.setPrimaryClip(ClipData.newPlainText("PilotoPC", texto));
+        if (Build.VERSION.SDK_INT < 33) toast("Copiado");       // Android 13+ ya lo enseña él
+    }
+
+    private void escuchar(String id) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voz.escuchar(id);
+            return;
+        }
+        if (vozPendiente != null) voz.sinPermiso(vozPendiente);
+        vozPendiente = id;
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PERMISO_MICRO);
+    }
+
+    // ------------------------------------------------------------------- el puente JS ----
+    /** Lo que Android hace para Acciones (se llama desde el hilo del puente). */
+    private final class Nativo implements Acciones.Nativo {
+        @Override
+        public void escanear(String id) {
+            ui.post(() -> MainActivity.this.escanear(id));
+        }
+
+        @Override
+        public void desbloquear() {
+            ui.post(() -> pedirHuella(false));
+        }
+
+        @Override
+        public void actualizar() {
+            ui.post(MainActivity.this::actualizar);
+        }
+
+        @Override
+        public void pantallaCompleta(boolean si, boolean horizontal) {
+            ui.post(() -> ponerPantallaCompleta(si, horizontal));
+        }
+
+        @Override
+        public void mantenerEncendida(boolean si) {
+            ui.post(() -> pantallaEncendida(si));
+        }
+
+        @Override
+        public String leerPortapapeles() {
+            return MainActivity.this.leerPortapapeles();
+        }
+
+        @Override
+        public void copiar(String texto) {
+            ui.post(() -> MainActivity.this.copiar(texto));
+        }
+
+        @Override
+        public void descargar(String url, String nombre) {
+            ui.post(() -> MainActivity.this.descargar(url, nombre));
+        }
+
+        @Override
+        public void escuchar(String id) {
+            ui.post(() -> MainActivity.this.escuchar(id));
+        }
+
+        @Override
+        public void pararEscucha() {
+            ui.post(voz::parar);
+        }
+
+        @Override
+        public void hablar(String texto) {
+            ui.post(() -> voz.hablar(texto));
+        }
+
+        @Override
+        public void callar() {
+            ui.post(voz::callar);
+        }
+
+        @Override
+        public boolean huella() {
+            return Almacen.huella(MainActivity.this) && Huella.posible(MainActivity.this);
+        }
+
+        @Override
+        public boolean huellaPosible() {
+            return Huella.posible(MainActivity.this);
+        }
+
+        @Override
+        public void ponerHuella(boolean si) {
+            ui.post(() -> cambiarHuella(si));
+        }
+
+        @Override
+        public boolean avisos() {
+            return Almacen.avisos(MainActivity.this);
+        }
+
+        @Override
+        public boolean avisosPermitidos() {
+            return AvisosServicio.permitido(MainActivity.this);
+        }
+
+        @Override
+        public void ponerAvisos(boolean si) {
+            ui.post(() -> cambiarAvisos(si));
+        }
+
+        @Override
+        public String version() {
+            return App.version(MainActivity.this);
+        }
+
+        @Override
+        public int versionCode() {
+            return App.versionCode(MainActivity.this);
+        }
+    }
+
+    /**
+     * window.PilotoApp. Cada método mira si la página a la vista puede usarlo (Acciones.permitido): el lanzador
+     * (/_app/) vincula y elige PC; la interfaz del PC solo lo suyo. Fuera de la pasarela, nada.
+     */
+    final class PuenteWeb {
+        private boolean puede(String metodo) {
+            boolean ok = Acciones.permitido(metodo, ruta);
+            if (!ok) Log.w(App.LOG, "Puente: «" + metodo + "» no está permitido en " + ruta);
+            return ok;
+        }
+
+        // ---- lanzador
+        @JavascriptInterface
+        public String estado() {
+            return puede("estado") ? acciones.estado() : null;
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return puede("version") ? acciones.version() : null;
+        }
+
+        @JavascriptInterface
+        public void vincular(String texto) {
+            if (puede("vincular")) acciones.vincular(texto);
+        }
+
+        @JavascriptInterface
+        public void escanear(String id) {
+            if (puede("escanear")) acciones.escanear(id);
+        }
+
+        @JavascriptInterface
+        public void buscarEnWifi() {
+            if (puede("buscarEnWifi")) acciones.buscarEnWifi();
+        }
+
+        @JavascriptInterface
+        public void vincularCodigo(String base, String codigo) {
+            if (puede("vincularCodigo")) acciones.vincularCodigo(base, codigo);
+        }
+
+        @JavascriptInterface
+        public void anadir() {
+            if (puede("anadir")) acciones.anadir();
+        }
+
+        @JavascriptInterface
+        public void conectar(String pc) {
+            if (puede("conectar")) acciones.conectar(pc);
+        }
+
+        @JavascriptInterface
+        public void reintentar() {
+            if (puede("reintentar")) acciones.reintentar();
+        }
+
+        @JavascriptInterface
+        public void verLista() {
+            if (puede("verLista")) acciones.verLista();
+        }
+
+        @JavascriptInterface
+        public void olvidar(String pc) {
+            if (puede("olvidar")) acciones.olvidar(pc);
+        }
+
+        @JavascriptInterface
+        public void desbloquear() {
+            if (puede("desbloquear")) acciones.desbloquear();
+        }
+
+        @JavascriptInterface
+        public void actualizar() {
+            if (puede("actualizar")) acciones.actualizar();
+        }
+
+        // ---- interfaz del PC
+        @JavascriptInterface
+        public String config() {
+            return puede("config") ? acciones.config() : null;
+        }
+
+        @JavascriptInterface
+        public void llaveRechazada() {
+            if (puede("llaveRechazada")) acciones.llaveRechazada();
+        }
+
+        @JavascriptInterface
+        public void cambiarPc() {
+            if (puede("cambiarPc")) acciones.cambiarPc();
+        }
+
+        @JavascriptInterface
+        public void olvidarEste() {
+            if (puede("olvidarEste")) acciones.olvidarEste();
+        }
+
+        @JavascriptInterface
+        public void pantallaCompleta(boolean si, boolean horizontal) {
+            if (puede("pantallaCompleta")) acciones.pantallaCompleta(si, horizontal);
+        }
+
+        @JavascriptInterface
+        public void mantenerEncendida(boolean si) {
+            if (puede("mantenerEncendida")) acciones.mantenerEncendida(si);
+        }
+
+        @JavascriptInterface
+        public String ajustesApp() {
+            return puede("ajustesApp") ? acciones.ajustesApp() : null;
+        }
+
+        @JavascriptInterface
+        public void cambiarAjusteApp(String clave, boolean valor) {
+            if (puede("cambiarAjusteApp")) acciones.cambiarAjusteApp(clave, valor);
+        }
+
+        @JavascriptInterface
+        public String leerPortapapeles() {
+            return puede("leerPortapapeles") ? acciones.leerPortapapeles() : null;
+        }
+
+        @JavascriptInterface
+        public void copiar(String texto) {
+            if (puede("copiar")) acciones.copiar(texto);
+        }
+
+        @JavascriptInterface
+        public void descargar(String url, String nombre) {
+            if (puede("descargar")) acciones.descargar(url, nombre);
+        }
+
+        @JavascriptInterface
+        public void escuchar(String id) {
+            if (puede("escuchar")) acciones.escuchar(id);
+        }
+
+        @JavascriptInterface
+        public void pararEscucha() {
+            if (puede("pararEscucha")) acciones.pararEscucha();
+        }
+
+        @JavascriptInterface
+        public void hablar(String texto) {
+            if (puede("hablar")) acciones.hablar(texto);
+        }
+
+        @JavascriptInterface
+        public void callar() {
+            if (puede("callar")) acciones.callar();
+        }
+    }
+
+    // ---------------------------------------------------------------------- utilidades ----
+    private void js(String codigo) {
+        if (web != null) web.evaluateJavascript(codigo, null);
+    }
+
+    private static String q(String s) {
+        return JSONObject.quote(s == null ? "" : s);
+    }
+
+    private void toast(String t) {
+        Toast.makeText(this, t, Toast.LENGTH_LONG).show();
+    }
+
+    private static String aleatorio() {
+        byte[] b = new byte[24];
+        new SecureRandom().nextBytes(b);
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format(Locale.ROOT, "%02x", x));
+        return s.toString();
+    }
+
+    private void fatal(String texto) {
+        TextView t = new TextView(this);
+        t.setText(texto);
+        t.setTextColor(Color.parseColor("#E8EAF0"));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        t.setGravity(Gravity.CENTER);
+        int p = Math.round(28 * getResources().getDisplayMetrics().density);
+        t.setPadding(p, p, p, p);
+        raiz.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // Para las pruebas
+    Controlador controlador() {
+        return c;
+    }
+
+    Pasarela pasarela() {
+        return pasarela;
+    }
+
+    WebView web() {
+        return web;
+    }
+
+    String rutaActual() {
+        return ruta;
+    }
+
+    PuenteWeb puente() {
+        return new PuenteWeb();
     }
 }

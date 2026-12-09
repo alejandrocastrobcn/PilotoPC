@@ -2,9 +2,36 @@
 <resources>
     <style name="Tema" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorPrimary">@color/acento</item>
+        <item name="android:colorPrimaryDark">@color/fondo</item>
         <item name="android:colorAccent">@color/acento</item>
         <item name="android:windowBackground">@color/fondo</item>
         <item name="android:statusBarColor">@color/fondo</item>
         <item name="android:navigationBarColor">@color/fondo</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- El lector de QR: cámara a pantalla completa, barras transparentes -->
+    <style name="Tema.Escaner">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+
+    <!-- «Enviar a mi PC»: sin ventana propia, solo el diálogo para elegir PC si hace falta -->
+    <style name="Tema.Transparente" parent="android:Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:colorAccent">@color/acento</item>
+    </style>
+
+    <!-- Diálogos nativos (elegir PC, vincular por enlace…) con los colores de la app -->
+    <style name="Tema.Dialogo" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/acento</item>
+        <item name="android:colorBackground">@color/superficie</item>
+        <item name="android:textColorPrimary">@color/texto</item>
+        <item name="android:textColorSecondary">@color/texto_2</item>
     </style>
 </resources>

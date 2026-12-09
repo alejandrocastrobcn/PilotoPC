@@ -2,9 +2,44 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Hablar con el PC (WiFi o túnel) y saber cuándo cambia la red -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Escanear el QR del PC y dictar con la voz (se piden al usarlos) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- La huella o el PIN del móvil al abrir -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Un toque corto al leer el QR -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Avisos del PC aunque la app esté cerrada -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Instalar la versión nueva de la app que trae el PC -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 9 y anteriores: guardar las descargas en «Descargas» -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Android 11+: ver el reconocedor de voz y el lector en voz alta del sistema -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/sin_copias"
         android:fullBackupContent="@xml/sin_copias_antiguo"
@@ -16,7 +51,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
@@ -24,13 +59,70 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Al escanear el QR de la pestaña «Móvil» del PC, se puede abrir directamente con la app -->
-            <intent-filter tools:ignore="AppLinkWarning">
+            <!-- El QR «Vincular un móvil» del PC leído con la cámara del sistema abre la app -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" android:host="*" android:port="8765" />
+                <data android:scheme="pilotopc" android:host="vincular" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".EscanerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Tema.Escaner"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
+
+        <!-- «Compartir» desde cualquier app: textos al portapapeles del PC, archivos a su carpeta de descargas -->
+        <activity
+            android:name=".CompartirActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/compartir"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Tema.Transparente">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".AvisosServicio"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Recibe los avisos de tu propio PC (PilotoPC) en tiempo real, cifrados de extremo a extremo." />
+        </service>
+
+        <service
+            android:name=".SubidaServicio"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".Arranque"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- El lector de la librería no se usa (EscanerActivity tiene su propio diseño) -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            tools:node="remove" />
     </application>
 </manifest>

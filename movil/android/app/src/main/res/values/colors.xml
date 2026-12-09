@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fondo">#0F1115</color>
-    <color name="acento">#3B82F6</color>
+    <!-- Los mismos que la interfaz (interfaz/src/estilos/global.css) -->
+    <color name="fondo">#0B0D12</color>
+    <color name="superficie">#13161E</color>
+    <color name="texto">#E8EAF0</color>
+    <color name="texto_2">#9BA1B1</color>
+    <color name="acento">#22D3EE</color>
 </resources>

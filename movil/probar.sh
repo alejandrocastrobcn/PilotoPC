@@ -1,25 +1,11 @@
 #!/usr/bin/env bash
-# Prueba la app de Android (Robolectric) contra un PilotoPC de verdad en 127.0.0.1:8765.
-# Uso: ANDROID_HOME=/ruta/al/sdk PYTHON=python3 movil/probar.sh
+# Pruebas de la app de Android 2.0 en la JVM (Robolectric) y lint.
+#   ANDROID_HOME=/ruta/al/sdk movil/probar.sh
+# Con un PilotoPC 2.0 de prueba en marcha, las pruebas de integración (vincular, entrar por la pasarela, túnel,
+# huella, subidas, avisos…) se hacen contra él: PILOTOPC_V2=/ruta/a/su/v2.json
+#   v2.json = {"local": token local, "puerto": N, "pc": id, "lan": ["http://IP:N/"], "tunel": "https://…", "ntfy": "http://…"}
+# Sin PILOTOPC_V2 esas pruebas se saltan y se prueba todo lo demás.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-TMP=$(mktemp -d)
-printf 'APK de prueba' > "$TMP/PilotoPC.apk"
-printf '{"versionCode": 99, "versionName": "9.9.9"}' > "$TMP/version.json"
-"${PYTHON:-python3}" - "$TMP" <<'PY' &
-import sys, time, pathlib
-sys.path.insert(0, '.')
-tmp = pathlib.Path(sys.argv[1])
-from piloto import config, remoto
-config.ARCHIVO_CONFIG = tmp / "config.json"
-remoto.APK, remoto.APK_VERSION = tmp / "PilotoPC.apk", tmp / "version.json"
-from piloto.nucleo import Nucleo
-n = Nucleo(); n.cfg["remoto"].update(puerto=8765, pin="123456")
-r = remoto.ServidorRemoto(n); r.iniciar()
-time.sleep(600)
-PY
-SERVIDOR=$!
-trap 'kill $SERVIDOR 2>/dev/null; rm -rf "$TMP"' EXIT
-sleep 2
-cd movil/android
-PILOTOPC_PRUEBA=1 ./gradlew --no-daemon -q testDebugUnitTest "$@"
+cd "$(dirname "$0")/android"
+./gradlew --no-daemon -q :app:testDebugUnitTest :app:lintDebug "$@"
+echo "Pruebas y lint: bien"
