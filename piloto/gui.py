@@ -51,6 +51,7 @@ class App(ctk.CTk):
         self.nucleo.registro.suscribir(lambda e: self.after(0, self._pintar_linea, e))
         self.nucleo.oyentes_estado.append(lambda ocupado: self.after(0, self._al_cambiar_estado, ocupado))
         self.nucleo.oyentes_config.append(lambda: self.after(0, self._refrescar_minecraft))
+        self.nucleo.oyentes_config.append(lambda: self.after(0, self.comprobar_modelo))
         for e in self.nucleo.registro.desde(0):
             self._pintar_linea(e)
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
@@ -854,6 +855,9 @@ class VentanaAjustes(ctk.CTkToplevel):
                       command=self.cargar_modelos).pack(side="left")
         ctk.CTkButton(botones, text="Buscar actualizaciones", fg_color="#374151",
                       command=self._buscar_ahora).pack(side="left", padx=8)
+        # Solo se guardan los campos que toques: si PilotoPC cambia algo solo mientras esta ventana
+        # está abierta (p. ej. el modelo), no se pisa con el valor viejo.
+        self._iniciales = {k: w.get() for k, w in self.campos.items()}
         self.cargar_modelos()
 
     def _buscar_ahora(self):
@@ -876,6 +880,8 @@ class VentanaAjustes(ctk.CTkToplevel):
     def guardar(self):
         cfg = self.app.nucleo.cfg
         for (seccion, clave, tipo), w in self.campos.items():
+            if w.get() == self._iniciales.get((seccion, clave, tipo)):
+                continue
             if tipo == "bool":
                 v = bool(w.get())
             else:

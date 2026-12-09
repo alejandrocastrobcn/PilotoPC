@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import threading
 import time
@@ -39,10 +40,15 @@ class _Respuesta:
 
 
 class ClienteLLM:
-    def __init__(self, cfg_llm: dict, log=None, parar: threading.Event | None = None):
+    def __init__(self, cfg_llm: dict, log=None, parar: threading.Event | None = None, al_problema=None):
         self.cfg = cfg_llm
         self.log = log or (lambda *a, **k: None)
         self.parar = parar            # si se activa, se corta la petición en curso al momento
+        self.al_problema = al_problema  # función(tipo, datos) para que el núcleo lo arregle solo
+        self._progreso: dict = {}     # lo que va haciendo la IA en la petición actual (para el aviso)
+        self._gpu_revisada = False
+        self._razonar_avisado = False
+        self.ultimo: dict = {}        # medidas de la última respuesta
         self.sesion = requests.Session()
         self.sesion.trust_env = False  # el modelo es local: no pasar por proxies del sistema
         self._sin_think = False
@@ -50,9 +56,11 @@ class ClienteLLM:
         self._carga_avisada = False
 
     # ------------------------------------------------- petición que se puede cortar ----
-    def _post(self, url: str, payload: dict, cabeceras: dict | None = None) -> _Respuesta:
+    def _post(self, url: str, payload: dict, cabeceras: dict | None = None, al_trozo=None,
+              cortar: threading.Event | None = None) -> _Respuesta:
         """POST en un hilo aparte: mientras tanto se vigila «Detener» (corta la conexión, y Ollama deja de
-        generar) y se avisa en el registro de cuánto lleva pensando la IA."""
+        generar) y se avisa en el registro de qué está haciendo la IA. Con `al_trozo`, la respuesta se lee
+        línea a línea (streaming) y cada línea JSON se le pasa a esa función."""
         u = urlsplit(url)
         espera = float(self.cfg.get("tiempo_max", 300))
         clase = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
@@ -61,16 +69,31 @@ class ClienteLLM:
         cuerpo = json.dumps(payload).encode("utf-8")
         h = {"Content-Type": "application/json", **(cabeceras or {})}
         res: dict = {}
+        self._progreso = {"pensado": 0, "escrito": 0, "por_trozos": al_trozo is not None}
 
         def trabajar():
             try:
                 conexion.request("POST", ruta, body=cuerpo, headers=h)
                 r = conexion.getresponse()
-                res["r"] = _Respuesta(r.status, r.read().decode("utf-8", "replace"))
+                if al_trozo is not None and r.status == 200:
+                    for linea in r:
+                        linea = linea.strip()
+                        if linea:
+                            al_trozo(json.loads(linea))
+                    res["r"] = _Respuesta(r.status, "")
+                else:
+                    res["r"] = _Respuesta(r.status, r.read().decode("utf-8", "replace"))
             except Exception as e:  # noqa: BLE001 — se analiza abajo
                 res["e"] = e
             finally:
                 conexion.close()
+
+        def cortar_conexion():
+            try:
+                if conexion.sock:
+                    conexion.sock.shutdown(socket.SHUT_RDWR)  # corta ya: el servidor deja de generar
+            except OSError:
+                pass
 
         hilo = threading.Thread(target=trabajar, daemon=True)
         t0 = time.time()
@@ -79,14 +102,17 @@ class ClienteLLM:
         while hilo.is_alive():
             hilo.join(0.2)
             if self.parar is not None and self.parar.is_set():
-                try:
-                    if conexion.sock:
-                        conexion.sock.shutdown(socket.SHUT_RDWR)  # corta ya: el servidor deja de generar
-                except OSError:
-                    pass
+                cortar_conexion()
                 raise Detenido()
+            if cortar is not None and cortar.is_set():
+                cortar_conexion()
+                hilo.join(3)
+                return _Respuesta(200, "")
+            if hilo.is_alive() and time.time() - t0 > espera + 5:
+                cortar_conexion()
+                raise requests.Timeout(f"más de {espera:.0f} s")
             if hilo.is_alive() and time.time() - t0 >= aviso:
-                self.log(f"   ⏳ La IA sigue pensando ({int(time.time() - t0)} s)… puedes pulsar Detener.", "info")
+                self.log(f"   ⏳ {self._fase()} · {int(time.time() - t0)} s… puedes pulsar Detener.", "info")
                 aviso += 15
         if "e" in res:
             e = res["e"]
@@ -96,6 +122,16 @@ class ClienteLLM:
                 raise requests.ConnectionError(str(e)) from e
             raise e
         return res["r"]
+
+    def _fase(self) -> str:
+        p = self._progreso
+        if p.get("escrito"):
+            return "La IA está escribiendo la respuesta"
+        if p.get("pensado"):
+            return f"La IA está razonando por dentro ({p['pensado']} tokens)"
+        if p.get("por_trozos"):
+            return "La IA está leyendo la tarea y la página"
+        return "La IA sigue pensando"
 
     def _avisar_carga(self, modelo: str):
         """La primera petición carga el modelo en la gráfica: avisarlo para que no parezca colgado."""
@@ -229,7 +265,7 @@ class ClienteLLM:
         payload = {
             "model": modelo,
             "messages": [{"role": "system", "content": sistema}, msg_usuario],
-            "stream": False,
+            "stream": True,
             "keep_alive": "20m",
             "options": {
                 "temperature": float(self.cfg.get("temperatura", 0.2)),
@@ -241,8 +277,28 @@ class ClienteLLM:
         if not self._sin_think:
             payload["think"] = bool(self.cfg.get("pensar", False))
         self._avisar_carga(modelo)
+        acum: dict = {"contenido": [], "pensado": [], "fin": {}, "error": ""}
+        cortar = threading.Event()
+
+        def al_trozo(d: dict):
+            if d.get("error"):
+                acum["error"] = str(d["error"])
+                return
+            m = d.get("message") or {}
+            if m.get("thinking"):
+                acum["pensado"].append(m["thinking"])
+                self._progreso["pensado"] += 1
+            if m.get("content"):
+                acum["contenido"].append(m["content"])
+                self._progreso["escrito"] += 1
+            if self.max_pensado is not None and self._progreso["pensado"] > self.max_pensado:
+                cortar.set()
+            if d.get("done"):
+                acum["fin"] = d
+
+        t0 = time.time()
         try:
-            r = self._post(self.base + "/api/chat", payload)
+            r = self._post(self.base + "/api/chat", payload, al_trozo=al_trozo, cortar=cortar)
         except requests.ConnectionError as e:
             raise ErrorLLM("No se puede conectar con Ollama. Ábrelo (icono de la llama) y vuelve a intentarlo.") from e
         except requests.Timeout as e:
@@ -261,8 +317,101 @@ class ClienteLLM:
                 raise _Reintentar()
         if r.status_code >= 400:
             raise ErrorLLM(f"Ollama devolvió error {r.status_code}: {r.text[:300]}")
-        datos = r.json()
-        return datos.get("message", {}).get("content", "")
+        if acum["error"]:
+            raise ErrorLLM(f"Ollama: {acum['error'][:300]}")
+        contenido = "".join(acum["contenido"])
+        pensado = "".join(acum["pensado"])
+        # Algunos modelos meten el razonamiento dentro del texto: <think>…</think>
+        m = re.match(r"\s*<think>(.*?)(</think>|$)", contenido, flags=re.S | re.I)
+        if m:
+            pensado += m.group(1)
+            contenido = contenido[m.end():]
+        self._medir(modelo, acum["fin"], pensado, time.time() - t0, cortado=cortar.is_set())
+        return contenido
+
+    # --------------------------------------------- medidas y avisos de lentitud ----
+    max_pensado: int | None = None   # si se supera (en trozos de razonamiento), se corta la petición
+
+    def _medir(self, modelo: str, fin: dict, pensado: str, segundos: float, cortado: bool = False):
+        """Apunta cuánto tardó cada fase y avisa (y pide arreglarlo) si la IA razona por dentro
+        o no cabe entera en la gráfica."""
+        ns = 1e9
+        carga = (fin.get("load_duration") or 0) / ns
+        lectura = (fin.get("prompt_eval_duration") or 0) / ns
+        escritura = (fin.get("eval_duration") or 0) / ns
+        t_leidos = int(fin.get("prompt_eval_count") or 0)
+        t_escritos = int(fin.get("eval_count") or 0)
+        palabras_pensadas = len(pensado.split())
+        self.ultimo = {"segundos": segundos, "carga": carga, "lectura": lectura, "escritura": escritura,
+                       "tokens_leidos": t_leidos, "tokens_escritos": t_escritos,
+                       "tokens_s": (t_escritos / escritura) if escritura > 0 else 0.0,
+                       "palabras_pensadas": palabras_pensadas, "razona": bool(pensado.strip()),
+                       "cortado": cortado, "pct_gpu": None}
+        if not self._gpu_revisada:
+            self._gpu_revisada = True
+            pct = self.porcentaje_en_gpu(modelo)
+            self.ultimo["pct_gpu"] = pct
+            if pct is not None and pct < 95:
+                self.log(f"🐢 La IA solo cabe un {pct}% en tu gráfica; el resto va por el procesador "
+                         "y eso la hace mucho más lenta.", "aviso")
+                self._problema("cpu", {"pct": pct, "contexto": int(self.cfg.get("contexto", 16384))})
+        if self.ultimo["razona"] and not self.cfg.get("pensar") and not self._razonar_avisado:
+            self._razonar_avisado = True
+            self.log(f"🐢 Tu modelo «{modelo}» razona por dentro antes de cada paso "
+                     f"(esta vez {palabras_pensadas} palabras) y eso lo hace muy lento.", "aviso")
+            self._problema("razona", {"modelo": modelo})
+        num_ctx = int(self.cfg.get("contexto", 16384))
+        if t_leidos >= num_ctx * 0.97:
+            self.log("⚠ La página no cabe entera en la memoria de la IA; puede que no vea todo.", "aviso")
+        if segundos >= 12 and fin:
+            partes = []
+            if carga >= 1:
+                partes.append(f"cargar la IA {carga:.0f} s")
+            partes.append(f"leer {t_leidos} tokens {lectura:.0f} s")
+            que = "razonar y escribir" if self.ultimo["razona"] else "escribir"
+            partes.append(f"{que} {t_escritos} tokens {escritura:.0f} s "
+                          f"({self.ultimo['tokens_s']:.0f} tokens/s)")
+            self.log(f"   ⏱ Este paso tardó {segundos:.0f} s: " + " · ".join(partes) + ".", "info")
+
+    def _problema(self, tipo: str, datos: dict):
+        if self.al_problema:
+            try:
+                self.al_problema(tipo, datos)
+            except Exception as e:  # noqa: BLE001
+                self.log(f"⚠ No pude arreglarlo solo: {e}", "aviso")
+
+    def porcentaje_en_gpu(self, modelo: str) -> int | None:
+        """Qué parte del modelo cargado está en la gráfica (Ollama /api/ps). None si no se sabe."""
+        if not self.es_ollama:
+            return None
+        try:
+            for m in self.sesion.get(self.base + "/api/ps", timeout=3).json().get("models", []):
+                if _modelo_en_lista(modelo, [m.get("name", ""), m.get("model", "")]):
+                    total, vram = m.get("size") or 0, m.get("size_vram") or 0
+                    return round(vram * 100 / total) if total else None
+        except Exception:
+            return None
+        return None
+
+    def probar(self) -> dict:
+        """Petición mínima para medir la IA (la usa 🩺). No se alarga si el modelo se pone a razonar."""
+        modelo = self.modelo_para(False)
+        if not modelo:
+            raise ErrorLLM("No hay ningún modelo configurado (Ajustes > Modelo).")
+        self.max_pensado = 60
+        self._gpu_revisada = True     # 🩺 lo mira y lo cuenta él mismo
+        self._razonar_avisado = True
+        try:
+            texto = self._chat(modelo, "Responde solo con JSON.", 'Devuelve exactamente {"ok": true}',
+                               [], {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                                    "required": ["ok"]})
+        finally:
+            self.max_pensado = None
+        datos = dict(self.ultimo)
+        datos["modelo"] = modelo
+        datos["respuesta"] = texto[:80]
+        datos["pct_gpu"] = self.porcentaje_en_gpu(modelo)
+        return datos
 
     def _chat_openai(self, modelo, sistema, usuario, imgs_b64, esquema) -> str:
         if imgs_b64:
@@ -296,6 +445,23 @@ class ClienteLLM:
 
 class _Reintentar(Exception):
     pass
+
+
+def version_rapida(modelo: str) -> str | None:
+    """Variante «instruct» (responde directamente, sin razonar antes) de un modelo que razona por dentro.
+    None si no se conoce ninguna."""
+    m = (modelo or "").strip().lower()
+    if not m.startswith("qwen3-vl") or "instruct" in m:
+        return None
+    if "-thinking" in m:
+        return m.replace("-thinking", "-instruct")
+    if m in ("qwen3-vl", "qwen3-vl:latest"):
+        return "qwen3-vl:8b-instruct"
+    if m == "qwen3-vl:30b":
+        return "qwen3-vl:30b-a3b-instruct"
+    if m in ("qwen3-vl:2b", "qwen3-vl:4b", "qwen3-vl:8b", "qwen3-vl:32b"):
+        return m + "-instruct"
+    return None
 
 
 def _modelo_en_lista(modelo: str, lista: list[str]) -> bool:

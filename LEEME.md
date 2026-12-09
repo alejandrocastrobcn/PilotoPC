@@ -196,9 +196,9 @@ en `registros\diagnostico.json`.
 | Problema | Solución |
 |---|---|
 | "Ollama no responde" | PilotoPC intenta abrirlo solo. Si no puede, vuelve a ejecutar `INSTALAR.bat` o abre "Ollama" desde el menú Inicio y pulsa ↻. |
-| Va muy lento | Usa un modelo más pequeño (`qwen3-vl:4b`), baja *Ancho de la captura* a 1024 o pon un *modelo solo texto* para Navegador/Minecraft. Cierra juegos que ocupen la gráfica. |
+| Va muy lento o «se queda pensando» | Desde la 1.4.2 PilotoPC lo mide solo: en cada paso lento verás «⏱ Este paso tardó… (cargar · leer · razonar y escribir)». Si la IA **razona por dentro** antes de cada paso, cambia sola a la versión *instruct* del modelo (la descarga una vez); si **no cabe entera en la gráfica**, baja el contexto a 8192. Pulsa 🩺 para comprobarlo en 10 s. Si aun así va lento: cierra juegos que ocupen la gráfica o usa un modelo más pequeño. |
 | En Escritorio hace clic en sitios equivocados | Prueba *Coordenadas* = `norm1000` o `pixel` en Ajustes, activa *Cuadrícula*, o usa el modo Navegador si es una web. |
-| Abre Google pero no busca nada | Desde la 1.4.1 PilotoPC cierra solo los avisos de cookies («Antes de ir a Google»: pulsa *Rechazar todo*) y, si Intro no envía la búsqueda, la envía él. Si prefieres decidir tú, desactiva `cerrar_cookies` en `config.json` (apartado `navegador`). |
+| Abre Google pero no busca nada | Si la tarea nombra una web («entra en Google…», «abre marca.com…») la abre directamente, sin esperar a la IA. Desde la 1.4.1 PilotoPC cierra solo los avisos de cookies («Antes de ir a Google»: pulsa *Rechazar todo*) y, si Intro no envía la búsqueda, la envía él. Si prefieres decidir tú, desactiva `cerrar_cookies` en `config.json` (apartado `navegador`). |
 | No se detiene | Desde la 1.4.1, **Detener** (o F12) corta al momento aunque la IA esté pensando, y cierra el navegador. Mientras la IA piensa verás «⏳ La IA sigue pensando…» cada 15 s. |
 | El modelo "se lía" | Escribe instrucciones más concretas y por pasos. Sube *Máx. pasos* si se queda a medias. |
 | El bot no entra en el mundo | Mira el registro: "ECONNREFUSED" = puerto mal o mundo no abierto en LAN; "Failed to verify username" = mira el apartado 5. |

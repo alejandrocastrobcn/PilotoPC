@@ -10,7 +10,7 @@ from datetime import datetime
 from . import config, tareas
 from .agente_base import Detenido, TareaCancelada
 from .config import CARPETA_REGISTROS, CARPETA_RESULTADOS
-from .llm import ClienteLLM, asegurar_ollama
+from .llm import ClienteLLM, ErrorLLM, _modelo_en_lista, asegurar_ollama, version_rapida
 from .util import Registro
 
 MODOS = {"escritorio": "Escritorio", "navegador": "Navegador", "minecraft": "Minecraft"}
@@ -34,6 +34,7 @@ class Nucleo:
         self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
         self.diagnosticando = False
         self._teclado = None
+        self._cambiando_modelo = False
 
     # ------------------------------------------------------------ util ----
     def log(self, mensaje, nivel="info"):
@@ -50,7 +51,67 @@ class Nucleo:
         tareas.guardar(self.tareas)
 
     def cliente_llm(self) -> ClienteLLM:
-        return ClienteLLM(self.cfg["llm"], self.log, self.parar)
+        return ClienteLLM(self.cfg["llm"], self.log, self.parar, al_problema=self.problema_ia)
+
+    def _config_cambiada(self):
+        """El núcleo cambió un ajuste solo: guardarlo y avisar a la ventana."""
+        self.guardar_config()
+        for f in list(self.oyentes_config):
+            try:
+                f()
+            except Exception:
+                pass
+
+    # ------------------------------------------- arreglos automáticos de la IA ----
+    def problema_ia(self, tipo: str, datos: dict):
+        """La IA va lenta por algo que PilotoPC puede arreglar solo (lo detectan ClienteLLM o 🩺)."""
+        llm = self.cfg["llm"]
+        if tipo == "cpu":
+            if int(llm.get("contexto", 16384)) > 8192:
+                llm["contexto"] = 8192
+                self._config_cambiada()
+                self.log("🔧 Arreglado: bajo la memoria de trabajo de la IA (contexto) de 16384 a 8192 para que "
+                         "quepa entera en la gráfica. Se nota desde el siguiente paso.", "resultado")
+            else:
+                self.log("💡 Para que vaya más rápida: cierra juegos o programas que usen la gráfica, o elige en "
+                         "Ajustes un modelo más pequeño (p. ej. qwen3-vl:2b-instruct).", "aviso")
+        elif tipo == "razona":
+            self._pasar_a_version_rapida(datos.get("modelo") or llm.get("modelo", ""))
+
+    def _pasar_a_version_rapida(self, modelo: str):
+        rapido = version_rapida(modelo)
+        if not rapido:
+            self.log("💡 Elige en Ajustes un modelo que no razone antes de responder (los «instruct») "
+                     "para que vaya más rápido.", "aviso")
+            return
+        if self._cambiando_modelo:
+            return
+        self._cambiando_modelo = True
+
+        def trabajar():
+            try:
+                cl = ClienteLLM(self.cfg["llm"], self.log)
+                try:
+                    instalados = cl.listar_modelos()
+                except ErrorLLM:
+                    instalados = []
+                if not _modelo_en_lista(rapido, instalados):
+                    self.log(f"⬇ Descargo «{rapido}», la versión que responde directamente (solo esta vez; "
+                             "puedes seguir usando PilotoPC mientras).")
+                    cl.descargar_modelo(rapido)
+                llm = self.cfg["llm"]
+                for clave in ("modelo", "modelo_texto"):
+                    if llm.get(clave) == modelo:
+                        llm[clave] = rapido
+                self._config_cambiada()
+                self.log(f"✅ Arreglado: ahora uso «{rapido}» en lugar de «{modelo}». Responde sin razonar "
+                         "antes, mucho más rápido.", "resultado")
+            except Exception as e:  # noqa: BLE001
+                self.log(f"⚠ No pude cambiar a «{rapido}»: {e}", "aviso")
+            finally:
+                self._cambiando_modelo = False
+
+        threading.Thread(target=trabajar, daemon=True).start()
 
     def obtener_puente(self):
         from .agente_minecraft import PuenteBot

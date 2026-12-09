@@ -70,17 +70,47 @@ def c_librerias(cfg):
     return OK, f"Librerías de Python completas ({len(LIBRERIAS)})."
 
 
-def c_ia(cfg):
-    from .llm import ClienteLLM
+def c_ia(cfg, nucleo=None):
+    """Pide a la IA una respuesta de verdad y mide si va bien: tiempo, si razona por dentro
+    antes de responder y qué parte cabe en la gráfica. Si algo se puede arreglar solo, lo arregla."""
+    from .llm import ClienteLLM, ErrorLLM
     cl = ClienteLLM(cfg["llm"], lambda *a, **k: None)
     ok, msg = cl.comprobar()
     if not ok:
         return ERROR, f"IA: {msg}"
+    prueba = ClienteLLM(dict(cfg["llm"], tiempo_max=150), lambda *a, **k: None)
     try:
-        modelos = cl.listar_modelos()
-    except Exception:
-        modelos = []
-    return OK, f"IA lista: {cfg['llm'].get('modelo')} ({len(modelos)} modelo(s) instalados en {cfg['llm'].get('url')})."
+        d = prueba.probar()
+    except ErrorLLM as e:
+        return ERROR, f"IA: no responde bien a una prueba ({e})"
+    modelo = d["modelo"]
+    medidas = [f"respondió en {d['segundos']:.1f} s"]
+    if d.get("carga", 0) >= 1:
+        medidas.append(f"cargarla tardó {d['carga']:.0f} s")
+    if d.get("tokens_s"):
+        medidas.append(f"{d['tokens_s']:.0f} tokens/s")
+    pct = d.get("pct_gpu")
+    if pct is not None:
+        medidas.append(f"{pct}% en la gráfica")
+    problemas, arreglos = [], []
+    if d.get("razona") and not cfg["llm"].get("pensar"):
+        problemas.append("razona por dentro antes de cada respuesta (por eso cada paso tarda tanto)")
+        arreglos.append(("razona", {"modelo": modelo}))
+    if pct is not None and pct < 95:
+        problemas.append(f"solo cabe un {pct}% en la gráfica y el resto va por el procesador")
+        arreglos.append(("cpu", {"pct": pct, "contexto": int(cfg["llm"].get("contexto", 16384))}))
+
+    def arreglar():
+        for tipo, datos in arreglos:
+            nucleo.problema_ia(tipo, datos)
+
+    if problemas:
+        texto = f"IA lenta ({modelo}): " + "; ".join(problemas) + f". [{', '.join(medidas)}]"
+        if nucleo is not None:
+            return AVISO, texto + " Lo arreglo solo:", arreglar
+        return AVISO, texto
+    lento = d["segundos"] - d.get("carga", 0) > 15
+    return (AVISO if lento else OK), f"IA {'lenta' if lento else 'lista'}: {modelo} · {', '.join(medidas)}."
 
 
 def c_pantalla(cfg):
@@ -241,14 +271,19 @@ def comprobar_todo(cfg: dict, nucleo=None, log=print) -> list[tuple[str, str, st
     resultados = []
     for nombre, f in COMPROBACIONES:
         try:
-            r = f(cfg, nucleo) if f is c_movil else f(cfg)
+            r = f(cfg, nucleo) if f in (c_movil, c_ia) else f(cfg)
         except Exception as e:
             r = (ERROR, f"{nombre}: fallo inesperado al comprobar ({e.__class__.__name__}: {e})")
         if r is None:
             continue
-        estado, texto = r
+        estado, texto, despues = (r + (None,))[:3]
         resultados.append((nombre, estado, texto))
         log(f"   {ICONOS[estado]} {texto}", {OK: "resultado", AVISO: "aviso", ERROR: "error"}.get(estado, "info"))
+        if despues:
+            try:
+                despues()
+            except Exception as e:  # noqa: BLE001
+                log(f"   ⚠ No pude arreglarlo solo: {e}", "aviso")
     n_err = sum(1 for _, e, _ in resultados if e == ERROR)
     n_av = sum(1 for _, e, _ in resultados if e == AVISO)
     if n_err == 0 and n_av == 0:

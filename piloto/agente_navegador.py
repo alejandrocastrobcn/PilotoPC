@@ -7,6 +7,7 @@ fiable y rápido que hacer clics por coordenadas.
 from __future__ import annotations
 
 import io
+import re
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -167,6 +168,34 @@ JS_ENVIAR = """(el) => {
   return true;
 }"""
 
+# Webs que se pueden abrir directamente si la tarea las nombra y el navegador está en blanco.
+WEBS = {
+    "google maps": "https://www.google.com/maps", "google": "https://www.google.com",
+    "youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "wikipedia": "https://es.wikipedia.org",
+    "amazon": "https://www.amazon.es", "facebook": "https://www.facebook.com", "instagram": "https://www.instagram.com",
+    "tiktok": "https://www.tiktok.com", "twitch": "https://www.twitch.tv", "reddit": "https://www.reddit.com",
+    "github": "https://github.com", "netflix": "https://www.netflix.com", "spotify": "https://open.spotify.com",
+    "chatgpt": "https://chatgpt.com", "wallapop": "https://es.wallapop.com", "linkedin": "https://www.linkedin.com",
+    "twitter": "https://x.com", "outlook": "https://outlook.live.com", "hotmail": "https://outlook.live.com",
+    "bing": "https://www.bing.com", "duckduckgo": "https://duckduckgo.com",
+}
+_RE_DOMINIO = re.compile(r"(?<![@\w.])((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|es|net|org|io|dev|ai|tv|gg|co|app|me|"
+                         r"info|eu|cat|fr|de|it|uk|pt|mx|ar)(?:/[^\s,;)]*)?)(?![\w.])", re.I)
+
+
+def web_de_instruccion(texto: str) -> str | None:
+    """La primera web que nombra la tarea («entra en Google…», «abre youtube.com…»), o None."""
+    candidatos = []
+    for m in _RE_DOMINIO.finditer(texto or ""):
+        url = m.group(1)
+        candidatos.append((m.start(), 0, url if "://" in url else "https://" + url))
+    for nombre, url in WEBS.items():
+        m = re.search(r"(?<![@\w.])" + re.escape(nombre) + r"\b", texto or "", re.I)
+        if m:
+            candidatos.append((m.start(), 1 if " " in nombre else 2, url))
+    return min(candidatos)[2] if candidatos else None
+
+
 TECLAS_PW = {"enter": "Enter", "intro": "Enter", "escape": "Escape", "esc": "Escape", "tab": "Tab",
              "tabulador": "Tab", "espacio": "Space", "space": "Space", "borrar": "Backspace",
              "retroceso": "Backspace", "backspace": "Backspace", "suprimir": "Delete", "delete": "Delete",
@@ -227,6 +256,16 @@ class AgenteNavegador(AgenteBase):
         self.contexto.on("page", self._nueva_pagina)
         self.pagina = self.contexto.pages[0] if self.contexto.pages else self.contexto.new_page()
 
+    def _contexto(self) -> int:
+        try:
+            return int(self.cfg["llm"].get("contexto", 16384))
+        except (TypeError, ValueError):
+            return 16384
+
+    def _max_elementos(self) -> int:
+        """Cuántos elementos de la página se le enseñan a la IA: que quepan en su memoria (contexto)."""
+        return 140 if self._contexto() >= 16000 else 70 if self._contexto() >= 8000 else 40
+
     def _nueva_pagina(self, p):
         self.pagina = p
 
@@ -256,6 +295,16 @@ class AgenteNavegador(AgenteBase):
     def inicio_tarea(self, instruccion):
         if self.url_inicial:
             self._ir(self.url_inicial)
+            return
+        p = self._pagina_activa()
+        if p.url in ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/"):
+            url = web_de_instruccion(instruccion)
+            if url:
+                self.log(f"🌐 Abro {url} directamente (lo dice la tarea).")
+                try:
+                    self._ir(url)
+                except Exception as e:  # noqa: BLE001 — si falla, que lo intente la IA
+                    self.log(f"⚠ No pude abrir {url}: {str(e).splitlines()[0][:120]}", "aviso")
 
     # ------------------------------------------------------ prompt ----
     def prompt_sistema(self) -> str:
@@ -303,7 +352,7 @@ class AgenteNavegador(AgenteBase):
         datos = None
         for _ in range(3):
             try:
-                datos = p.evaluate(JS_OBSERVAR, 140)
+                datos = p.evaluate(JS_OBSERVAR, self._max_elementos())
                 break
             except Exception:
                 self.esperar(0.8)  # navegación en curso
@@ -322,7 +371,8 @@ class AgenteNavegador(AgenteBase):
         if datos["alto"]:
             pct = min(100, round((datos["scrollY"] + datos["vh"]) * 100 / max(1, datos["alto"])))
             lineas.append(f"Desplazamiento: viendo hasta el {pct}% de la página")
-        lineas.append("\nTEXTO VISIBLE:\n" + (datos["texto"][:3500] or "(vacío)"))
+        lineas.append("\nTEXTO VISIBLE:\n" + (datos["texto"][:3500 if self._contexto() >= 16000 else 2000]
+                                               or "(vacío)"))
         lineas.append("\nELEMENTOS:")
         for e in datos["elementos"]:
             s = f"[{e['id']}] {e['tag']}"
