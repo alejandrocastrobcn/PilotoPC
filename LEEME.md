@@ -188,6 +188,11 @@ nada tuyo: tus datos se quedan en tu PC).
 
 ## 8. Problemas frecuentes
 
+**Primero pulsa 🩺 Comprobar todo** (arriba en la ventana, o «🩺 Comprobar el PC» en el móvil). Revisa la IA, el
+navegador, la pantalla, Minecraft, el control desde el móvil, el tipo de red de Windows, el Firewall y el inicio con
+Windows, y te dice qué hacer con lo que falle. También se ejecuta solo después de cada actualización. El informe queda
+en `registros\diagnostico.json`.
+
 | Problema | Solución |
 |---|---|
 | "Ollama no responde" | PilotoPC intenta abrirlo solo. Si no puede, vuelve a ejecutar `INSTALAR.bat` o abre "Ollama" desde el menú Inicio y pulsa ↻. |

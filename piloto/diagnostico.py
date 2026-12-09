@@ -1,0 +1,273 @@
+"""🩺 Comprobar todo: revisa en este PC que cada parte de PilotoPC funciona y dice cómo arreglar lo que no.
+
+Solo lee y prueba (no cambia nada). Lo lanza el botón «🩺 Comprobar» y se ejecuta solo tras cada actualización.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import VERSION
+from .config import CARPETA_BOT, CARPETA_REGISTROS, RAIZ
+
+OK, AVISO, ERROR, INFO = "ok", "aviso", "error", "info"
+ICONOS = {OK: "✅", AVISO: "⚠️", ERROR: "❌", INFO: "ℹ️"}
+LIBRERIAS = {"customtkinter": "customtkinter", "requests": "requests", "PIL": "pillow", "mss": "mss",
+             "pyautogui": "pyautogui", "pynput": "pynput", "playwright": "playwright", "qrcode": "qrcode",
+             "pyperclip": "pyperclip"}
+ES_WINDOWS = sys.platform.startswith("win")
+
+
+def _sin_ventana() -> int:
+    return subprocess.CREATE_NO_WINDOW if ES_WINDOWS else 0
+
+
+def _powershell(script: str, timeout: float = 20) -> str | None:
+    if not ES_WINDOWS:
+        return None
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, text=True, timeout=timeout, creationflags=_sin_ventana())
+        return r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+# ----------------------------------------------------------------------- comprobaciones ----
+
+def c_version(cfg):
+    from .actualizar import hay_actualizacion
+    try:
+        nueva = hay_actualizacion(cfg.get("actualizaciones", {}))
+    except Exception as e:
+        return AVISO, f"PilotoPC {VERSION}. No pude mirar si hay versión nueva en GitHub: {e}"
+    if nueva:
+        return AVISO, f"PilotoPC {VERSION}: hay una versión nueva ({nueva}), se instalará sola en unos minutos."
+    return OK, f"PilotoPC {VERSION} (la última versión)."
+
+
+def c_python(cfg):
+    v = sys.version.split()[0]
+    entorno = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+    if sys.version_info < (3, 10):
+        return ERROR, f"Python {v} es demasiado antiguo. Vuelve a ejecutar INSTALAR.bat."
+    if not entorno:
+        return AVISO, f"Python {v}, pero no se usa la carpeta .venv. Abre PilotoPC con el icono del Escritorio."
+    return OK, f"Python {v} (entorno propio .venv)."
+
+
+def c_librerias(cfg):
+    faltan = [pip for mod, pip in LIBRERIAS.items() if importlib.util.find_spec(mod) is None]
+    if faltan:
+        return ERROR, "Faltan librerías: " + ", ".join(faltan) + ". Vuelve a ejecutar INSTALAR.bat."
+    return OK, f"Librerías de Python completas ({len(LIBRERIAS)})."
+
+
+def c_ia(cfg):
+    from .llm import ClienteLLM
+    cl = ClienteLLM(cfg["llm"], lambda *a, **k: None)
+    ok, msg = cl.comprobar()
+    if not ok:
+        return ERROR, f"IA: {msg}"
+    try:
+        modelos = cl.listar_modelos()
+    except Exception:
+        modelos = []
+    return OK, f"IA lista: {cfg['llm'].get('modelo')} ({len(modelos)} modelo(s) instalados en {cfg['llm'].get('url')})."
+
+
+def c_pantalla(cfg):
+    from .util import abrir_mss
+    with abrir_mss() as s:
+        mon = s.monitors[1] if len(s.monitors) > 1 else s.monitors[0]
+        s.grab({"left": mon["left"], "top": mon["top"], "width": 32, "height": 32})
+        n = len(s.monitors) - 1
+    return OK, f"Captura de pantalla OK ({mon['width']}x{mon['height']}, {n} monitor(es))."
+
+
+def c_navegador(cfg):
+    from playwright.sync_api import sync_playwright
+    cn = cfg.get("navegador", {})
+    canal = cn.get("canal", "chromium")
+    kw = {"headless": True}
+    if canal in ("chrome", "msedge"):
+        kw["channel"] = canal
+    if cn.get("ruta_ejecutable"):
+        kw["executable_path"] = cn["ruta_ejecutable"]
+    t = time.time()
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch(**kw)
+            pg = b.new_page()
+            pg.set_content("<title>ok</title><p>PilotoPC</p>")
+            titulo = pg.title()
+            version = b.version
+            b.close()
+    except Exception as e:
+        texto = str(e).splitlines()[0][:200]
+        if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+            return ERROR, (f"Navegador ({canal}) no instalado. Vuelve a ejecutar INSTALAR.bat "
+                           "o cambia el navegador a «chrome» o «msedge» en la pestaña Navegador.")
+        return ERROR, f"El navegador ({canal}) no arranca: {texto}"
+    if titulo != "ok":
+        return AVISO, f"El navegador ({canal}) arranca pero no responde bien."
+    return OK, f"Navegador {canal} {version} arranca bien ({time.time() - t:.1f} s)."
+
+
+def c_minecraft(cfg):
+    from .util import RUTAS_NODE, buscar_programa
+    node = buscar_programa("node", RUTAS_NODE)
+    if not node:
+        return AVISO, "Node.js no está instalado: el bot de Minecraft no funcionará. Vuelve a ejecutar INSTALAR.bat."
+    try:
+        v = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10,
+                           creationflags=_sin_ventana()).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return AVISO, f"Node.js no responde: {e}"
+    mayor = int((re.findall(r"\d+", v) or ["0"])[0])
+    if mayor < 22:
+        return AVISO, f"Node.js {v} es antiguo (hace falta 22 o más) para el bot de Minecraft. Ejecuta INSTALAR.bat."
+    if not (CARPETA_BOT / "node_modules" / "mineflayer").exists():
+        return INFO, f"Node.js {v} OK. Las piezas del bot se descargarán solas la primera vez que uses Minecraft."
+    return OK, f"Bot de Minecraft listo (Node.js {v})."
+
+
+def c_movil(cfg, nucleo=None):  # noqa: C901
+    from .remoto import PUERTO_DESCUBRIR, ip_local
+    cr = cfg.get("remoto", {})
+    puerto = int(cr.get("puerto", 8765))
+    activo = bool(cr.get("activo")) or bool(nucleo and nucleo.remoto and nucleo.remoto.activo)
+    if not activo:
+        return AVISO, "Control desde el móvil DESACTIVADO: actívalo en la pestaña 📱 Móvil."
+    import requests
+    try:
+        hola = requests.get(f"http://127.0.0.1:{puerto}/api/hola", timeout=5).json()
+    except Exception as e:
+        return ERROR, (f"El control desde el móvil está activado pero no responde en el puerto {puerto} "
+                       f"(¿está PilotoPC abierto? ¿otro programa usa ese puerto?): {e.__class__.__name__}")
+    udp = False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(2)
+            s.sendto(b"PILOTOPC?", ("127.0.0.1", PUERTO_DESCUBRIR))
+            udp = b"PilotoPC" in s.recvfrom(1024)[0]
+    except OSError:
+        pass
+    ip = ip_local()
+    app = hola.get("app_android", {}).get("versionName")
+    texto = (f"Control desde el móvil activo en http://{ip}:{puerto}/ (PIN {cr.get('pin')})"
+             + (f", app Android {app} disponible" if app else "") + ".")
+    if not udp:
+        return AVISO, texto + " La búsqueda automática de la app no responde (escribe la dirección a mano en la app)."
+    if ip.startswith("127."):
+        return AVISO, texto + " No encuentro la IP de la WiFi: ¿está el PC conectado a la red?"
+    return OK, texto
+
+
+def c_red_privada(cfg):
+    salida = _powershell("Get-NetConnectionProfile | ForEach-Object { $_.Name + '|' + $_.NetworkCategory }")
+    if salida is None:
+        return None
+    redes = [l.split("|", 1) for l in salida.splitlines() if "|" in l]
+    if not redes:
+        return AVISO, "No pude leer el tipo de red de Windows."
+    publicas = [n for n, c in redes if c.strip().lower() == "public"]
+    if publicas:
+        return ERROR, ("Tu red «" + ", ".join(publicas) + "» está como PÚBLICA: el móvil no podrá conectar. Cámbiala a "
+                       "Privada: Configuración → Red e Internet → Wi-Fi (o Ethernet) → tu red → Tipo de perfil de red: Privada.")
+    return OK, "Red de Windows en modo Privada (" + ", ".join(n for n, _ in redes) + ")."
+
+
+def c_firewall(cfg):
+    if not ES_WINDOWS:
+        return None
+    exes = {Path(p) for p in (sys.executable, getattr(sys, "_base_executable", "")) if p}
+    exes |= {p.with_name(n) for p in list(exes) for n in ("python.exe", "pythonw.exe")}
+    lista = ",".join("'" + str(p).replace("'", "''") + "'" for p in sorted(exes) if p.exists())
+    if not lista:
+        return None
+    script = (f"$r = foreach ($p in @({lista})) {{ Get-NetFirewallApplicationFilter -Program $p -ErrorAction SilentlyContinue "
+              "| Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Direction -eq 'Inbound' -and "
+              "$_.Enabled -eq 'True' } }; $r | ForEach-Object { [string]$_.Action + '|' + [string]$_.Profile }")
+    salida = _powershell(script, timeout=40)
+    if salida is None:
+        return AVISO, "No pude revisar el Firewall de Windows."
+    reglas = [l.split("|", 1) for l in salida.splitlines() if "|" in l]
+    if any(a.strip() == "Block" for a, _ in reglas):
+        return ERROR, ("El Firewall de Windows BLOQUEA Python: el móvil no podrá conectar. Abre «Firewall de Windows "
+                       "Defender → Permitir una aplicación», busca Python y marca «Privada».")
+    privadas = [p for a, p in reglas if a.strip() == "Allow" and any(x in p for x in ("Private", "Any"))]
+    if privadas:
+        return OK, "Firewall de Windows: Python tiene permiso en redes privadas."
+    return AVISO, ("No veo permiso del Firewall para Python. Si el móvil no conecta: «Firewall de Windows Defender → "
+                   "Permitir una aplicación» → Python → marca «Privada».")
+
+
+def c_inicio(cfg):
+    if not ES_WINDOWS:
+        return None
+    from .sistema import CLAVE_RUN, NOMBRE_RUN, comando_inicio
+    import winreg
+    quiere = bool(cfg["general"].get("iniciar_con_windows", True))
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLAVE_RUN) as k:
+            valor = winreg.QueryValueEx(k, NOMBRE_RUN)[0]
+    except OSError:
+        valor = None
+    if quiere and valor == comando_inicio():
+        return OK, "Se abre solo al encender el PC."
+    if quiere:
+        return AVISO, "Debería abrirse al encender el PC pero no está registrado; cierra y abre PilotoPC."
+    return INFO, "No se abre al encender el PC (lo puedes activar en la pestaña 📱 Móvil)."
+
+
+COMPROBACIONES = (
+    ("Versión", c_version), ("Python", c_python), ("Librerías", c_librerias), ("IA", c_ia),
+    ("Pantalla", c_pantalla), ("Navegador", c_navegador), ("Minecraft", c_minecraft), ("Móvil", c_movil),
+    ("Red", c_red_privada), ("Firewall", c_firewall), ("Inicio", c_inicio),
+)
+
+
+def comprobar_todo(cfg: dict, nucleo=None, log=print) -> list[tuple[str, str, str]]:
+    """Ejecuta todas las comprobaciones, las va escribiendo en `log` y guarda un informe en registros/."""
+    log("🩺 Comprobando todo PilotoPC en este PC…", "titulo")
+    resultados = []
+    for nombre, f in COMPROBACIONES:
+        try:
+            r = f(cfg, nucleo) if f is c_movil else f(cfg)
+        except Exception as e:
+            r = (ERROR, f"{nombre}: fallo inesperado al comprobar ({e.__class__.__name__}: {e})")
+        if r is None:
+            continue
+        estado, texto = r
+        resultados.append((nombre, estado, texto))
+        log(f"   {ICONOS[estado]} {texto}", {OK: "resultado", AVISO: "aviso", ERROR: "error"}.get(estado, "info"))
+    n_err = sum(1 for _, e, _ in resultados if e == ERROR)
+    n_av = sum(1 for _, e, _ in resultados if e == AVISO)
+    if n_err == 0 and n_av == 0:
+        log("🩺 Todo correcto: PilotoPC está listo para usarse.", "resultado")
+    else:
+        log(f"🩺 Resultado: {n_err} problema(s) y {n_av} aviso(s). Arriba tienes qué hacer con cada uno.",
+            "error" if n_err else "aviso")
+    try:
+        CARPETA_REGISTROS.mkdir(parents=True, exist_ok=True)
+        informe = {"fecha": datetime.now().isoformat(timespec="seconds"), "version": VERSION, "sistema": sys.platform,
+                   "resultados": [{"parte": n, "estado": e, "texto": t} for n, e, t in resultados]}
+        (CARPETA_REGISTROS / "diagnostico.json").write_text(json.dumps(informe, ensure_ascii=False, indent=1),
+                                                            encoding="utf-8")
+    except OSError:
+        pass
+    return resultados
+
+
+if __name__ == "__main__":  # python -m piloto.diagnostico
+    from . import config
+    comprobar_todo(config.cargar(), log=lambda t, nivel="info": print(t))
+    print(f"(informe en {RAIZ / 'registros' / 'diagnostico.json'})")

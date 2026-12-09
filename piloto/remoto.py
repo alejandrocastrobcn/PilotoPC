@@ -294,6 +294,10 @@ class _Manejador(BaseHTTPRequestHandler):
             n.log(f"📱 Tarea desde el móvil: {nombre}")
             error = n.ejecutar_tarea_guardada(nombre, origen="movil")
             return self._json(200 if not error else 409, {"ok": not error, "error": error})
+        if u.path == "/api/diagnostico":
+            n.log("📱 Comprobación pedida desde el móvil.")
+            error = n.diagnosticar()
+            return self._json(200 if not error else 409, {"ok": not error, "error": error})
         if u.path == "/api/detener":
             n.log("📱 Detener pedido desde el móvil.")
             n.detener()

@@ -109,7 +109,9 @@ class App(ctk.CTk):
         self.lbl_modelo.grid(row=0, column=1, sticky="e", padx=10)
         self.btn_descargar = ctk.CTkButton(cab, text="⬇ Descargar modelo", width=150, command=self.descargar_modelo)
         ctk.CTkButton(cab, text="↻", width=36, command=self.comprobar_modelo).grid(row=0, column=3, padx=(0, 6))
-        ctk.CTkButton(cab, text="⚙ Ajustes", width=100, command=self.abrir_ajustes).grid(row=0, column=4)
+        ctk.CTkButton(cab, text="🩺 Comprobar todo", width=140, fg_color="#374151",
+                      command=self.diagnosticar).grid(row=0, column=4, padx=(0, 6))
+        ctk.CTkButton(cab, text="⚙ Ajustes", width=100, command=self.abrir_ajustes).grid(row=0, column=5)
 
         # Pestañas de modo
         self.tabs = ctk.CTkTabview(self, height=190, command=self._al_cambiar_pestana)
@@ -613,6 +615,12 @@ class App(ctk.CTk):
                      "resultado")
             for n in info.get("notas") or []:
                 self.log(f"   {n}")
+            self.after(6000, lambda: self.diagnosticar(automatico=True))  # tras cada actualización, revisar todo
+
+    def diagnosticar(self, automatico: bool = False):
+        error = self.nucleo.diagnosticar()
+        if error and not automatico:
+            messagebox.showinfo("PilotoPC", error)
 
     def _revisar_actualizaciones(self):
         """Al abrir y luego cada X minutos: si hay versión nueva, se instala sola (nunca en mitad de una tarea)."""

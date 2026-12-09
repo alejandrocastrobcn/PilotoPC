@@ -116,7 +116,10 @@
     </div>
 
     <div class="tarjeta">
-      <h2>Registro</h2>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+        <h2 style="margin:0;flex:1">Registro</h2>
+        <button class="toggle" id="diagnostico">🩺 Comprobar el PC</button>
+      </div>
       <div id="registro"></div>
     </div>
 
@@ -258,6 +261,11 @@
   $('entrar').onclick = entrar;
   $('pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
   $('ejecutar').onclick = ejecutar;
+  $('diagnostico').onclick = async () => {
+    const { datos } = await api('/api/diagnostico', { method: 'POST' });
+    if (!datos.ok) $('errorEjecutar').textContent = datos.error || 'No se pudo comprobar';
+    actualizar();
+  };
   $('detener').onclick = async () => { await api('/api/detener', { method: 'POST' }); actualizar(); };
   $('verPantalla').onclick = () => {
     verPantalla = !verPantalla;

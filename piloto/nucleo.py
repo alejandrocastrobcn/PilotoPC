@@ -32,6 +32,7 @@ class Nucleo:
         self.ultimo_resultado: str = ""
         self.remoto = None
         self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
+        self.diagnosticando = False
         self._teclado = None
 
     # ------------------------------------------------------------ util ----
@@ -93,6 +94,24 @@ class Nucleo:
         self.hilo = threading.Thread(target=self._correr, args=(self.trabajo,), daemon=True)
         self.hilo.start()
         self._avisar(True)
+        return None
+
+    def diagnosticar(self) -> str | None:
+        """🩺 Comprueba todo en segundo plano (resultados en el registro). Devuelve un error o None."""
+        if self.diagnosticando:
+            return "Ya estoy comprobando, espera unos segundos."
+        if self.ocupado:
+            return "Espera a que termine la tarea en marcha."
+        self.diagnosticando = True
+
+        def correr():
+            from .diagnostico import comprobar_todo
+            try:
+                comprobar_todo(self.cfg, self, self.log)
+            finally:
+                self.diagnosticando = False
+
+        threading.Thread(target=correr, daemon=True).start()
         return None
 
     def ejecutar_tarea_guardada(self, nombre: str, **cambios) -> str | None:

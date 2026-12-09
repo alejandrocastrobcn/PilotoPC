@@ -37,7 +37,7 @@ def main():
     p.add_argument("--url", default="", help="página inicial (modo navegador)")
     p.add_argument("--simular", action="store_true", help="no ejecuta acciones, solo muestra lo que haría")
     p.add_argument("--escuchar", action="store_true", help="Minecraft: obedecer órdenes del chat del juego")
-    p.add_argument("--comprobar", action="store_true", help="comprueba la conexión con el modelo")
+    p.add_argument("--comprobar", action="store_true", help="comprueba que todo funciona en este PC (🩺)")
     p.add_argument("--remoto", action="store_true", help="arranca solo el control remoto para el móvil")
     p.add_argument("--actualizar", action="store_true", help="busca e instala la última versión desde GitHub")
     p.add_argument("--minimizado", action="store_true", help="abre la ventana minimizada (al encender el PC)")
@@ -73,9 +73,9 @@ def main():
     n = Nucleo()
 
     if args.comprobar:
-        ok, msg = n.cliente_llm().comprobar()
-        print(("OK: " if ok else "PROBLEMA: ") + msg)
-        sys.exit(0 if ok else 1)
+        from piloto.diagnostico import ERROR, comprobar_todo
+        resultados = comprobar_todo(n.cfg, n, lambda texto, nivel="info": print(texto))
+        sys.exit(1 if any(e == ERROR for _, e, _ in resultados) else 0)
 
     if args.actualizar:
         from piloto import VERSION
