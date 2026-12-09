@@ -24,7 +24,7 @@
   let modo = $state<Modo>(b.modo);
   let textos = $state<Partial<Record<Modo, string>>>(b.textos);
   let recientes = $state<string[]>(b.recientes);
-  let texto = $state(textos[modo] ?? '');
+  let texto = $state(b.textos[b.modo] ?? '');
   let verOpciones = $state(false);
   let repeticiones = $state(1);
   let intervalo = $state(0);

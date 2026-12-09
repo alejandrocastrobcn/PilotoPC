@@ -17,6 +17,9 @@
   } as const;
   const fase = $derived(p?.fase ? FASES[p.fase] : null);
   const IconoFase = $derived(fase?.icono);
+  // origen: «pc», o «movil:Nombre» / «navegador:Nombre»
+  const tipoOrigen = $derived((t?.origen ?? 'pc').split(':')[0]);
+  const nombreOrigen = $derived((t?.origen ?? '').split(':').slice(1).join(':'));
   const pct = $derived(p?.paso && p?.max ? Math.min(100, Math.round((p.paso / p.max) * 100)) : 0);
   let deteniendo = $state(false);
 
@@ -37,16 +40,16 @@
       {#if IconoModo}<IconoModo size={15} strokeWidth={2.2} />{/if}
       {modo?.etiqueta ?? 'Tarea'}
     </span>
-    {#if t?.origen && t.origen !== 'pc'}
+    {#if tipoOrigen !== 'pc'}
       <span class="origen terciario diminuto">
-        {#if t.origen === 'movil'}<Smartphone size={13} />{:else}<Laptop size={13} />{/if}
-        pedida desde {t.origen === 'movil' ? 'el móvil' : 'otro navegador'}
+        {#if tipoOrigen === 'movil'}<Smartphone size={13} />{:else}<Laptop size={13} />{/if}
+        pedida desde {nombreOrigen ? `«${nombreOrigen}»` : tipoOrigen === 'movil' ? 'el móvil' : 'otro navegador'}
       </span>
     {/if}
     <span class="reloj numeros">{reloj(tienda.segundosTarea)}</span>
   </div>
 
-  <p class="instruccion">{t?.instruccion || 'Escuchando órdenes del chat de Minecraft…'}</p>
+  <p class="instruccion">{t?.instruccion || (t?.modo === 'minecraft' ? 'Escuchando órdenes del chat de Minecraft…' : 'Trabajando…')}</p>
 
   <div class="progreso">
     <div class="linea">
@@ -91,6 +94,7 @@
     background: conic-gradient(from var(--angulo), rgba(34, 211, 238, 0.15), rgba(34, 211, 238, 0.95) 70deg,
       rgba(139, 92, 246, 0.95) 140deg, rgba(139, 92, 246, 0.15) 210deg, rgba(34, 211, 238, 0.15));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor; mask-composite: exclude; animation: brillo-borde 3s linear infinite;
   }
   .cabeza { display: flex; align-items: center; gap: 12px; }

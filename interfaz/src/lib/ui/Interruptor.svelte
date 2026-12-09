@@ -1,6 +1,6 @@
 <script lang="ts">
-  let { activo = $bindable(false), etiqueta, ayuda, deshabilitado = false, alCambiar }: {
-    activo?: boolean; etiqueta?: string; ayuda?: string; deshabilitado?: boolean; alCambiar?: (v: boolean) => void;
+  let { activo = $bindable(false), etiqueta, ayuda, deshabilitado = false, alCambiar, nombre }: {
+    activo?: boolean; etiqueta?: string; nombre?: string; ayuda?: string; deshabilitado?: boolean; alCambiar?: (v: boolean) => void;
   } = $props();
   const id = 'i' + Math.random().toString(36).slice(2, 9);
   function cambiar() {
@@ -17,7 +17,7 @@
       {#if ayuda}<span class="ayuda">{ayuda}</span>{/if}
     </label>
   {/if}
-  <button {id} type="button" role="switch" aria-checked={activo} aria-label={etiqueta} class="pista" class:activo
+  <button {id} type="button" role="switch" aria-checked={activo} aria-label={etiqueta || nombre} class="pista" class:activo
     disabled={deshabilitado} onclick={cambiar}>
     <span class="bola"></span>
   </button>

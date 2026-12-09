@@ -72,7 +72,8 @@ class Nucleo:
         """Resumen para la interfaz."""
         t = self.trabajo or {}
         return {
-            "ocupado": self.ocupado,
+            # al terminar, el hilo sigue vivo un instante (cerrando el navegador…) pero el trabajo ya no existe
+            "ocupado": self.ocupado and self.trabajo is not None,
             "trabajo": {"modo": t.get("modo"), "instruccion": t.get("instruccion"), "origen": t.get("origen", "pc"),
                         "repeticiones": t.get("repeticiones"), "inicio": t.get("inicio")} if t else None,
             "modelo": {**self.estado_modelo, "nombre": self.cfg["llm"].get("modelo")},
@@ -100,8 +101,8 @@ class Nucleo:
             self.log("⬇ Falta el modelo de IA: lo descargo automáticamente (solo esta vez).", "aviso")
             threading.Thread(target=self.descargar_modelos, daemon=True).start()
         elif not ok and "no responde" in msg:
-            self.log("ℹ No encuentro el motor de IA (Ollama). Vuelve a ejecutar INSTALAR.bat (lo instala solo) "
-                     "y pulsa ↻.", "aviso")
+            self.log("ℹ No arranca el motor de IA. En Ajustes › Diagnóstico pulsa «Revisar ahora»; si sigue igual, "
+                     "vuelve a ejecutar INSTALAR.bat (lo instala solo).", "aviso")
         return self.estado_modelo
 
     def descargar_modelos(self, nombres: list[str] | None = None) -> bool:

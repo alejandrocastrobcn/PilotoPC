@@ -30,6 +30,7 @@
     background: conic-gradient(from var(--angulo), transparent 0deg, rgba(34, 211, 238, 0.9) 60deg,
       rgba(139, 92, 246, 0.9) 120deg, transparent 180deg, transparent 360deg);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor; mask-composite: exclude; animation: brillo-borde 3.2s linear infinite;
   }
   header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }

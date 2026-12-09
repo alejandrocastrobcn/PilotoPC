@@ -143,7 +143,7 @@
   }
 
   .trabajando {
-    position: fixed; z-index: 40; left: calc(var(--barra-lateral) + 50%); transform: translateX(calc(-50% - var(--barra-lateral) / 2));
+    position: fixed; z-index: 40; left: calc(var(--barra-lateral) / 2 + 50%); translate: -50% 0; /* «translate» y no «transform»: la animación de entrada usa transform */
     bottom: 22px; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px; max-width: min(620px, calc(100vw - var(--barra-lateral) - 40px));
     background: rgba(22, 26, 35, 0.9); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     border: 1px solid var(--borde-2); border-radius: 99px; box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.8), var(--brillo);
@@ -184,6 +184,6 @@
     .inferior a.activa::before { display: none; }
     .inferior .icono { display: grid; place-items: center; width: 52px; height: 28px; border-radius: 99px; transition: background var(--rapido); }
     .inferior a.activa .icono { background: var(--acento-suave); }
-    .trabajando { left: 12px; right: 12px; transform: none; max-width: none; bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 10px); }
+    .trabajando { left: 12px; right: 12px; translate: none; max-width: none; bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 10px); }
   }
 </style>

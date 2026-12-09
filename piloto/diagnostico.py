@@ -1,6 +1,6 @@
 """🩺 Comprobar todo: revisa en este PC que cada parte de PilotoPC funciona y dice cómo arreglar lo que no.
 
-Solo lee y prueba (no cambia nada). Lo lanza el botón «🩺 Comprobar» y se ejecuta solo tras cada actualización.
+Solo lee y prueba (no cambia nada). Lo lanza «Revisar ahora» en Ajustes › Diagnóstico y se ejecuta solo tras cada actualización.
 """
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def c_navegador(cfg):
         texto = str(e).splitlines()[0][:200]
         if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
             return ERROR, (f"Navegador ({canal}) no instalado. Vuelve a ejecutar INSTALAR.bat "
-                           "o cambia el navegador a «chrome» o «msedge» en la pestaña Navegador.")
+                           "o cambia el navegador a «chrome» o «msedge» en Ajustes › Navegador.")
         return ERROR, f"El navegador ({canal}) no arranca: {texto}"
     if titulo != "ok":
         return AVISO, f"El navegador ({canal}) arranca pero no responde bien."
@@ -315,7 +315,7 @@ def c_inicio(cfg):
         return OK, "Se abre solo al encender el PC."
     if quiere:
         return AVISO, "Debería abrirse al encender el PC pero no está registrado; cierra y abre PilotoPC."
-    return INFO, "No se abre al encender el PC (lo puedes activar en la pestaña 📱 Móvil)."
+    return INFO, "No se abre al encender el PC (lo puedes activar en Ajustes › General)."
 
 
 COMPROBACIONES = (

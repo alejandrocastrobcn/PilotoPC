@@ -1,5 +1,5 @@
 // Estado compartido de toda la interfaz + conexión en vivo con el PC (WebSocket /ws).
-import { api, alFallarAuth, conexion, ErrorApi, get, iniciarConexion, olvidarToken, urlWs } from './api';
+import { api, alFallarAuth, conexion, ErrorApi, get, guardarToken, iniciarConexion, olvidarToken, patch, post, urlWs } from './api';
 
 export type Nivel = 'info' | 'titulo' | 'accion' | 'pensamiento' | 'nota' | 'resultado' | 'aviso' | 'error';
 export interface Linea { id: number; hora: string; nivel: Nivel | string; texto: string }
@@ -36,6 +36,7 @@ export interface Sistema {
   tunel: { activo: boolean; url: string | null; estado: string; error?: string } | null;
   monitores: { n: number; ancho: number; alto: number }[]; python: string; so: string; es_windows: boolean;
   app_android: { versionCode: number; versionName: string } | null;
+  actualizacion: Actualizacion | null;
 }
 export type TipoCampo = { tipo: 'bool' | 'texto' | 'secreto' } | { tipo: 'opcion'; valores: string[] }
   | { tipo: 'entero' | 'real'; min: number; max: number };
@@ -109,6 +110,11 @@ class Tienda {
       this.quien = s.quien;
       this.pc = s.pc;
       this.version = s.version;
+      this.reintento = 0;
+      if (s.quien.pin_pendiente) {
+        this.fase = 'pin';
+        return;
+      }
       this.fase = 'lista';
       this.conectarWs(true);
       this.cargarTodo();
@@ -147,11 +153,62 @@ class Tienda {
     }
   }
 
+  /** Navegador de otro PC: canjea el código (QR o «XXXX-XXXX») por una llave propia. */
+  async vincular(codigo: string, nombre: string): Promise<string | null> {
+    try {
+      const r = await post<{ token: string; pc: { id: string; nombre: string } }>('/api/vincular', {
+        codigo: codigo.trim(), nombre: nombre.trim() || 'Navegador', modelo: navigator.userAgent.slice(0, 120),
+      });
+      guardarToken(r.token);
+      this.pc = r.pc;
+      await this.comprobarSesion();
+      return null;
+    } catch (e) {
+      return (e as ErrorApi).message;
+    }
+  }
+
+  /** 2.º factor de los navegadores: el PIN de 6 cifras que se ve en el PC. */
+  async enviarPin(pin: string): Promise<string | null> {
+    try {
+      await post('/api/sesion/pin', { pin });
+      await this.comprobarSesion();
+      return null;
+    } catch (e) {
+      const err = e as ErrorApi;
+      if (err.codigo === 'pin' || err.estado === 401) return (err.datos?.error as string) || 'PIN incorrecto';
+      return err.message;
+    }
+  }
+
+  /** Cambia un ajuste en el PC. Devuelve el error (en español) o null si fue bien. */
+  async cambiarAjuste(seccion: string, clave: string, valor: unknown): Promise<string | null> {
+    const id = `${seccion}.${clave}`;
+    try {
+      const r = await patch<{ valores: Config['valores']; errores: Record<string, string> }>('/api/config', { [seccion]: { [clave]: valor } });
+      if (this.config) this.config.valores = r.valores;
+      return r.errores?.[id] ?? null;
+    } catch (e) {
+      const err = e as ErrorApi;
+      return ((err.datos?.errores as Record<string, string> | undefined)?.[id]) ?? err.message;
+    }
+  }
+
+  salirDeEsteDispositivo() {
+    this.cerrarWs();
+    olvidarToken();
+    this.quien = null;
+    this.fase = 'entrar';
+  }
+
   async cargarTodo() {
     await Promise.allSettled([this.cargarConfig(), this.cargarSistema(), this.cargarTareas(), this.cargarDispositivos()]);
   }
   async cargarConfig() { this.config = await get<Config>('/api/config'); }
-  async cargarSistema() { this.sistema = await get<Sistema>('/api/sistema'); }
+  async cargarSistema() {
+    this.sistema = await get<Sistema>('/api/sistema');
+    if (this.sistema.actualizacion && !this.actualizacion) this.actualizacion = this.sistema.actualizacion;
+  }
   async cargarTareas() { this.tareas = (await get<{ tareas: Tarea[] }>('/api/tareas')).tareas; }
   async cargarDispositivos() { this.dispositivos = (await get<{ dispositivos: Dispositivo[] }>('/api/dispositivos')).dispositivos; }
 

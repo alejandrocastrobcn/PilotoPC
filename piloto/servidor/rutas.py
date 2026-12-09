@@ -75,7 +75,9 @@ async def sesion_pin(request):
     ok, motivo = s.dispositivos.validar_pin(disp, str(d.get("pin", "")), s.cfg_remoto.get("pin", ""))
     if not ok:
         s.nucleo.log(f"🔐 PIN incorrecto desde el navegador «{q['nombre']}».", "aviso")
-    return _json({"ok": ok, "error": motivo}, 200 if ok else 401)
+    if ok:
+        return _json({"ok": True})
+    return _json({"ok": False, "error": motivo, "codigo": "pin"}, 401)
 
 
 async def estado(request):
@@ -100,7 +102,9 @@ async def sistema(request):
     except Exception:
         pass
     tunel = s.extras.get("tunel")
+    act = s.extras.get("actualizador")
     return _json({
+        "actualizacion": act.estado if act else None,
         "version": VERSION, "nombre": socket.gethostname(), "pc": s.pc["id"], "puerto": s.puerto,
         "remoto": s.remoto_activo, "lan": s.urls_lan(), "ips": ips_locales(),
         "tunel": tunel.estado() if tunel else None,
@@ -438,7 +442,7 @@ async def vincular(request):
     d = await _cuerpo(request)
     r = s.dispositivos.canjear(str(d.get("codigo", "")), str(d.get("nombre", "")), ip, str(d.get("modelo", "")))
     if not r:
-        return _error("Código caducado o no válido. Genera un QR nuevo en el PC.", 401)
+        return _error("Código caducado o no válido. Genera uno nuevo en el PC.", 401, codigo="codigo")
     disp, token = r
     s.nucleo.log(f"🔐 Nuevo dispositivo vinculado: «{disp['nombre']}» ({'móvil' if disp['tipo'] == 'movil' else 'navegador'}).",
                  "resultado")

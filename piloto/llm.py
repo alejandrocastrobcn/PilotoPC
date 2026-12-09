@@ -236,7 +236,7 @@ class ClienteLLM:
         """Pide al modelo una decisión en JSON. Reintenta si el JSON no es válido."""
         modelo = self.modelo_para(vision or bool(imagenes))
         if not modelo:
-            raise ErrorLLM("No hay ningún modelo configurado (Ajustes > Modelo).")
+            raise ErrorLLM("No hay ningún modelo elegido (Ajustes › Inteligencia artificial).")
         imgs_b64 = [imagen_a_b64(i) if not isinstance(i, str) else i for i in (imagenes or [])]
         texto_usuario = usuario
         ultimo_error = None
@@ -302,10 +302,10 @@ class ClienteLLM:
         try:
             r = self._post(self.base + "/api/chat", payload, al_trozo=al_trozo, cortar=cortar)
         except requests.ConnectionError as e:
-            raise ErrorLLM("No se puede conectar con el motor de IA (Ollama). Pulsa ↻ para reintentar; si sigue igual, ejecuta INSTALAR.bat.") from e
+            raise ErrorLLM("No se puede conectar con el motor de IA (Ollama). Pulsa «Comprobar» en Ajustes › Inteligencia artificial; si sigue igual, ejecuta INSTALAR.bat.") from e
         except requests.Timeout as e:
-            raise ErrorLLM("El modelo tardó demasiado en responder (sube 'tiempo máximo' en Ajustes "
-                           "o usa un modelo más pequeño).") from e
+            raise ErrorLLM("El modelo tardó demasiado en responder (sube «Tiempo máximo por respuesta» en "
+                           "Ajustes › Inteligencia artificial o usa un modelo más pequeño).") from e
         if r.status_code == 404 and "not found" in r.text.lower():
             raise ErrorLLM(f"El modelo '{modelo}' no está descargado. Pulsa 'Descargar modelo' "
                            f"o ejecuta: ollama pull {modelo}")
@@ -399,7 +399,7 @@ class ClienteLLM:
         """Petición mínima para medir la IA (la usa 🩺). No se alarga si el modelo se pone a razonar."""
         modelo = self.modelo_para(False)
         if not modelo:
-            raise ErrorLLM("No hay ningún modelo configurado (Ajustes > Modelo).")
+            raise ErrorLLM("No hay ningún modelo elegido (Ajustes › Inteligencia artificial).")
         self.max_pensado = 60
         self._gpu_revisada = True     # 🩺 lo mira y lo cuenta él mismo
         self._razonar_avisado = True
