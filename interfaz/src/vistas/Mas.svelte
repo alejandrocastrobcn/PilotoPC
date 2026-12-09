@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText } from '@lucide/svelte';
+  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText, Monitor, AppWindow } from '@lucide/svelte';
+  import { llamarNativo } from '../lib/android';
   import { tienda } from '../lib/tienda.svelte';
   import { conexion } from '../lib/api';
   import Logo from '../lib/Logo.svelte';
@@ -11,6 +12,7 @@
     { href: '#/dispositivos', titulo: 'Dispositivos', texto: 'Vincular, PIN y permisos', icono: Smartphone },
     { href: '#/ajustes/ia', titulo: 'Inteligencia artificial', texto: 'Modelo y velocidad', icono: Brain },
     { href: '#/ajustes', titulo: 'Ajustes', texto: 'Todo lo demás', icono: Settings },
+    ...(conexion.android ? [{ href: '#/ajustes/app', titulo: 'Esta app', texto: 'Huella, avisos y versión', icono: AppWindow }] : []),
     { href: '#/ajustes/diagnostico', titulo: 'Diagnóstico', texto: 'Revisar y arreglar', icono: Stethoscope },
     { href: '#/ajustes/acerca', titulo: 'Acerca de', texto: 'Versión y actualizaciones', icono: Info },
   ];
@@ -60,7 +62,9 @@
     {/each}
   </nav>
 
-  {#if !tienda.esLocal && !conexion.android}
+  {#if conexion.android}
+    <button class="salir cambiar" onclick={() => llamarNativo('cambiarPc')}><Monitor size={17} /> Cambiar de PC</button>
+  {:else if !tienda.esLocal}
     <button class="salir" onclick={() => (confirmar = true)}><LogOut size={17} /> Desvincular este {tienda.quien?.tipo === 'movil' ? 'dispositivo' : 'navegador'}</button>
   {/if}
 </div>
@@ -98,4 +102,5 @@
     display: flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border-radius: 14px;
     border: 1px solid rgba(248, 113, 113, 0.22); background: var(--error-suave); color: var(--error); font-weight: 560;
   }
+  .salir.cambiar { border-color: rgba(34, 211, 238, 0.28); background: var(--acento-suave); color: var(--acento); }
 </style>

@@ -24,6 +24,7 @@
   import BotonesRapidos from './botones/BotonesRapidos.svelte';
   import { juntar } from '../lib/voz.svelte';
   import { rutas } from '../lib/rutas.svelte';
+  import { alPulsarAtras, llamarNativo, nativo } from '../lib/android';
 
   // ------------------------------------------------------------ preferencias ----
   interface Prefs { calidad: Calidad; fps: number; modo: ModoTactil; stats: boolean; ayudaVista: boolean }
@@ -258,6 +259,11 @@
   }
 
   async function alternarCompleta() {
+    if (nativo()?.pantallaCompleta) {
+      // En la app la WebView ya ocupa toda la pantalla: Android esconde sus barras y gira si hace falta.
+      ponerCompletaApp(!completa);
+      return;
+    }
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
@@ -271,6 +277,13 @@
     } catch {
       tienda.avisar('info', 'Este navegador no deja usar la pantalla completa');
     }
+  }
+
+  function ponerCompletaApp(si: boolean) {
+    completa = si;
+    llamarNativo('pantallaCompleta', si, !!(si && tactil && video && video.mon_ancho > video.mon_alto));
+    if (si) mostrarBarra();
+    else barraVisible = true;
   }
 
   function alCambiarCompleta() {
@@ -453,8 +466,23 @@
     alGirar();
     mq.addEventListener('change', alGirar);
     document.addEventListener('fullscreenchange', alCambiarCompleta);
+    llamarNativo('mantenerEncendida', true);
+    const quitarAtras = alPulsarAtras(() => {
+      if (teclas) {
+        alternarTeclado();
+        return true;
+      }
+      if (completa && nativo()?.pantallaCompleta) {
+        ponerCompletaApp(false);
+        return true;
+      }
+      return false;
+    });
 
     return () => {
+      quitarAtras();
+      llamarNativo('mantenerEncendida', false);
+      if (completa && nativo()?.pantallaCompleta) llamarNativo('pantallaCompleta', false, false);
       v.cerrar();
       gestos?.destruir();
       tm.destruir();

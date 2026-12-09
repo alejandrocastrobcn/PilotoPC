@@ -8,7 +8,6 @@ export type TipoConexion = 'local' | 'dispositivo' | 'ninguno';
 
 interface PuenteAndroid {
   config?: () => string;
-  olvidar?: () => void;
   escanear?: (id: string) => void;
   [k: string]: unknown;
 }
@@ -146,7 +145,7 @@ export function olvidarToken() {
   } catch {
     /* nada */
   }
-  if (conexion.android) window.PilotoApp?.olvidar?.();
+  if (conexion.android) (window.PilotoApp?.olvidarEste as (() => void) | undefined)?.();
 }
 
 export class ErrorApi extends Error {
@@ -190,6 +189,10 @@ export async function api<T = any>(metodo: string, ruta: string, cuerpo?: unknow
     /* sin cuerpo JSON */
   }
   if (!r.ok) {
+    // La pasarela de la app Android no llega al PC (está buscando otro camino): es un corte, no un error del PC.
+    if (conexion.android && (r.status === 502 || r.status === 503) && (datos?.codigo === 'sin_conexion' || datos?.codigo === 'sin_pc')) {
+      throw new ErrorApi('No hay conexión con el PC.', 0, 'red');
+    }
     const e = new ErrorApi(datos?.error || `Error ${r.status}`, r.status, datos?.codigo, datos);
     if (r.status === 401 || (r.status === 403 && datos?.codigo === 'remoto_off')) {
       for (const f of oyentesAuth) f(e);

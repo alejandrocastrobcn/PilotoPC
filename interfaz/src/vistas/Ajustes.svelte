@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ChevronRight, ChevronDown, ArrowLeft, Stethoscope, Info } from '@lucide/svelte';
+  import { ChevronRight, ChevronDown, ArrowLeft, Stethoscope, Info, Smartphone } from '@lucide/svelte';
+  import { conexion } from '../lib/api';
+  import AjustesApp from './ajustes/AjustesApp.svelte';
   import { tienda } from '../lib/tienda.svelte';
   import { rutas } from '../lib/rutas.svelte';
   import { SECCIONES, CAMPOS } from '../lib/textos';
@@ -10,6 +12,9 @@
   import AjustesVoz from './ajustes/AjustesVoz.svelte';
 
   const EXTRA = [
+    ...(conexion.android
+      ? [{ id: 'app', titulo: 'Esta app', icono: Smartphone, descripcion: 'Huella, avisos en el móvil y cambiar de PC.', campos: [] as string[] }]
+      : []),
     { id: 'diagnostico', titulo: 'Diagnóstico', icono: Stethoscope, descripcion: 'Revisa que todo funcione y lo arregla.', campos: [] as string[] },
     { id: 'acerca', titulo: 'Acerca de', icono: Info, descripcion: 'Versión, actualizaciones y más.', campos: [] as string[] },
   ];
@@ -61,6 +66,7 @@
             {#if seccion.id === 'ia'}<ModeloIA /><hr class="separador" />{/if}
             {#if seccion.id === 'diagnostico'}<Diagnostico />{/if}
             {#if seccion.id === 'acerca'}<Acerca />{/if}
+            {#if seccion.id === 'app'}<AjustesApp />{/if}
             {#if seccion.id === 'avisos'}<AjustesVoz />{/if}
             {#each normales as id (id)}<CampoAjuste {id} />{/each}
             {#if avanzados.length}

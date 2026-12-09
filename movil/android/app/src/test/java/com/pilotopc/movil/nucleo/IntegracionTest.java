@@ -230,7 +230,7 @@ public class IntegracionTest {
             b.buscar(p);
             fail("no se fía de un PilotoPC que no es el suyo");
         } catch (Buscador.Fallo e) {
-            assertEquals("sin_internet", e.codigo);
+            assertEquals("no_encontrado", e.codigo);
         }
     }
 

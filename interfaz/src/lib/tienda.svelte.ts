@@ -1,6 +1,7 @@
 // Estado compartido de toda la interfaz + conexión en vivo con el PC (WebSocket /ws).
 import { leerAlTerminar, leerEnVozAlta } from './voz.svelte';
 import { api, alFallarAuth, conexion, ErrorApi, get, guardarToken, iniciarConexion, olvidarToken, patch, post, urlWs } from './api';
+import { iniciarAndroid, llamarNativo } from './android';
 
 export type Nivel = 'info' | 'titulo' | 'accion' | 'pensamiento' | 'nota' | 'resultado' | 'aviso' | 'error';
 export interface Linea { id: number; hora: string; nivel: Nivel | string; texto: string }
@@ -176,6 +177,7 @@ class Tienda {
   // ------------------------------------------------------------------ arranque ----
   async iniciar() {
     iniciarConexion();
+    iniciarAndroid(() => this.verAvisos());
     if (conexion.tipo === 'ninguno') {
       this.fase = 'entrar';
       return;
@@ -214,6 +216,14 @@ class Tienda {
   }
 
   private alFallarAuth(e: ErrorApi) {
+    if (conexion.android && (e.estado === 401 || e.codigo === 'remoto_off')) {
+      // En la app: la parte nativa mira qué pasa (¿desvinculado? ¿acceso apagado?) y lo explica en su lanzador.
+      this.cerrarWs();
+      this.fase = e.codigo === 'remoto_off' ? 'remoto_off' : 'sin_conexion';
+      llamarNativo('llaveRechazada');
+      this.programarReintentoSesion();
+      return;
+    }
     if (e.codigo === 'remoto_off') {
       this.fase = 'remoto_off';
       this.cerrarWs();

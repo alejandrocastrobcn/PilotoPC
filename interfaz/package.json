@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "build:lanzador": "vite build -c vite.lanzador.config.ts"
+    "build:lanzador": "vite build -c vite.lanzador.config.ts",
+    "build:app": "vite build -c vite.app.config.ts"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.1",

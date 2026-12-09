@@ -90,7 +90,8 @@ public final class PcGuardado {
     public JSONObject publico() {
         try {
             return new JSONObject().put("pc", pc).put("nombre", nombre).put("ultimoUso", ultimoUso)
-                    .put("internet", cita != null);
+                    .put("internet", cita != null)
+                    .put("ruta", ultimaRuta == null ? "" : Buscador.esInternet(ultimaRuta) ? "internet" : "wifi");
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }

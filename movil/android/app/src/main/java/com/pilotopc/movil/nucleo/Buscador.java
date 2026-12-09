@@ -187,10 +187,12 @@ public final class Buscador {
             }
             if (motivo.equals("cerrado")) return new Fallo("cerrado", "PilotoPC está cerrado en «" + p.nombre + "».");
         }
-        if (citaRota || p.cita == null) {
-            return new Fallo("sin_internet", p.cita == null
-                    ? "No encuentro «" + p.nombre + "» en esta WiFi."
-                    : "No encuentro «" + p.nombre + "» en esta WiFi y no hay Internet para buscarlo fuera.");
+        if (p.cita == null) {
+            return new Fallo("no_encontrado", "No aparece en esta WiFi. Comprueba que está encendido, con PilotoPC abierto "
+                    + "y en la misma red (o activa en el PC «Desde cualquier red» para entrar desde fuera).");
+        }
+        if (citaRota) {
+            return new Fallo("sin_internet", "No encuentro «" + p.nombre + "» en esta WiFi y no hay Internet para buscarlo fuera.");
         }
         return new Fallo("no_responde", "«" + p.nombre + "» parece apagado o sin Internet.");
     }
@@ -212,7 +214,7 @@ public final class Buscador {
         if (c.equals("remoto_off")) throw new Fallo("remoto_off", "El acceso desde el móvil está apagado en «" + p.nombre + "».");
         if (c.equals("bloqueado") || r.estado == 429) throw new Fallo("bloqueado", r.error());
         if (r.estado == 401) {
-            throw new Fallo("desvinculado", "Este móvil ya no está vinculado a «" + p.nombre + "». Vuelve a escanear el QR del PC.");
+            throw new Fallo("desvinculado", "Lo han quitado de los dispositivos de «" + p.nombre + "». Vuelve a escanear su código para entrar.");
         }
         throw new Fallo("otro", r.error());
     }

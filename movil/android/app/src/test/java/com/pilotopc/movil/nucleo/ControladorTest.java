@@ -334,6 +334,29 @@ public class ControladorTest {
     }
 
     @Test
+    public void bloqueadoNoDejaHacerNadaMasQueDesbloquear() throws Exception {
+        guardados(copia(comun));
+        plat.huella = true;
+        c.arrancar();
+        assertEquals(Controlador.BLOQUEADO, c.fase());
+        c.verLista();
+        c.anadir();
+        c.buscarEnWifi();
+        c.conectar(comun.pc);
+        c.reintentar();
+        c.cambiarPc();
+        c.vincular(qrNuevo().getString("texto"));
+        c.olvidar(comun.pc);
+        timeout(1500);
+        assertEquals(Controlador.BLOQUEADO, c.fase());
+        assertEquals("no olvida nada", 1, PcGuardado.lista(plat.almacen).size());
+        assertEquals(0, plat.abrirPc.get());
+        assertNull(c.config());
+        c.desbloqueado();
+        esperarFase(Controlador.CONECTADO, 15000);
+    }
+
+    @Test
     public void sinHuellaEntraDirecto() {
         guardados(copia(comun));
         c.arrancar();

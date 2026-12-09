@@ -49,6 +49,11 @@ export type LoQueHay = { texto: string } | { imagen: string } | null;
 
 /** Lee el portapapeles de este dispositivo (pide permiso). Imagen → data URL en PNG. */
 export async function leerDeAqui(): Promise<LoQueHay> {
+  const p = window.PilotoApp as { leerPortapapeles?: () => string } | undefined;
+  if (conexion.android && typeof p?.leerPortapapeles === 'function') {
+    const t = p.leerPortapapeles();                // la WebView no deja leerlo: lo da Android
+    return t ? { texto: t } : null;
+  }
   if (!navigator.clipboard || !window.isSecureContext) throw new Error('Este navegador solo deja leer el portapapeles con conexión segura (https). Pega con Ctrl+V en el cuadro.');
   if (navigator.clipboard.read) {
     try {

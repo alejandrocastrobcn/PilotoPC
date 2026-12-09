@@ -106,6 +106,13 @@ public final class Controlador {
     // ------------------------------------------------------------------------ arranque ----
     /** Al abrir la app. */
     public synchronized void arrancar() {
+        ++gen;
+        cancelarTemporizadores();
+        bloqueado = false;
+        if (enPc) {
+            enPc = false;
+            plat.abrirLanzador();
+        }
         pcs.clear();
         pcs.addAll(PcGuardado.lista(plat.leer()));
         plat.pcsCambiados(Collections.unmodifiableList(new ArrayList<>(pcs)));
@@ -155,6 +162,7 @@ public final class Controlador {
     // ----------------------------------------------------------------------- vincular ----
     /** Texto leído del QR. */
     public synchronized void vincular(String texto) {
+        if (bloqueado) return;                                     // sin la huella, nada
         Vinculo v;
         try {
             v = Vinculo.leer(texto);
@@ -181,6 +189,7 @@ public final class Controlador {
 
     /** Sin cámara: un PC encontrado en la WiFi y el código corto que enseña su pantalla («ABCD-EFGH»). */
     public synchronized void vincularCodigo(String base, String codigo) {
+        if (bloqueado) return;                                     // sin la huella, nada
         Descubridor.Pc elegido = null;
         for (Descubridor.Pc x : encontrados) if (x.base().equals(base)) elegido = x;
         if (elegido == null) {
@@ -217,6 +226,7 @@ public final class Controlador {
 
     /** Busca PilotoPC en esta WiFi (para vincular con el código corto). */
     public synchronized void buscarEnWifi() {
+        if (bloqueado) return;                                     // sin la huella, nada
         int g = ++gen;
         encontrados = new ArrayList<>();
         buscandoWifi = true;
@@ -226,8 +236,14 @@ public final class Controlador {
             List<Descubridor.Pc> l = Descubridor.buscar(0);
             synchronized (this) {
                 if (g != gen) return;
-                encontrados = new ArrayList<>();
-                for (Descubridor.Pc x : l) if (!x.id.isEmpty()) encontrados.add(x);
+                // uno por PC (puede contestar por varias interfaces): mejor su IP de la red que la local
+                java.util.Map<String, Descubridor.Pc> uno = new java.util.LinkedHashMap<>();
+                for (Descubridor.Pc x : l) {
+                    if (x.id.isEmpty()) continue;
+                    Descubridor.Pc y = uno.get(x.id);
+                    if (y == null || (y.base().contains("://127.") && !x.base().contains("://127."))) uno.put(x.id, x);
+                }
+                encontrados = new ArrayList<>(uno.values());
                 buscandoWifi = false;
                 emitir();
             }
@@ -236,6 +252,7 @@ public final class Controlador {
 
     /** «Añadir otro PC». */
     public synchronized void anadir() {
+        if (bloqueado) return;                                     // sin la huella, nada
         ++gen;
         errorCodigo = errorTexto = null;
         ponerFase(VINCULAR);
@@ -243,6 +260,11 @@ public final class Controlador {
 
     // ----------------------------------------------------------------------- conectar ----
     public synchronized void conectar(String pcId) {
+        if (bloqueado) return;                                     // sin la huella, nada
+        conectarYa(pcId);
+    }
+
+    private void conectarYa(String pcId) {
         PcGuardado p = buscar(pcId);
         if (p == null) {
             continuar();
@@ -292,24 +314,34 @@ public final class Controlador {
     }
 
     public synchronized void reintentar() {
+        if (bloqueado) return;                                     // sin la huella, nada
         if (actual != null) conectar(actual.pc);
         else continuar();
     }
 
     /** Ir al lanzador a elegir PC (desde la interfaz del PC, «Cambiar de PC»). */
     public synchronized void cambiarPc() {
+        if (bloqueado) return;                                     // sin la huella, nada
+        verLista();
+        plat.abrirLanzador();
+    }
+
+    /** En el lanzador: dejar lo que se estaba haciendo y enseñar los PC vinculados. */
+    public synchronized void verLista() {
+        if (bloqueado) return;                                     // sin la huella, nada
         ++gen;
         cancelarTemporizadores();
         enPc = false;
         errorCodigo = errorTexto = null;
         ponerFase(pcs.isEmpty() ? VINCULAR : LISTA);
-        plat.abrirLanzador();
     }
 
     /** Olvidar un PC (este móvil deja de tener su llave). */
     public synchronized void olvidar(String pcId) {
+        if (bloqueado) return;                                     // sin la huella, nada
         PcGuardado p = buscar(pcId);
         if (p == null) return;
+        boolean dentro = enPc;
         pcs.remove(p);
         guardar();
         if (actual == p) {
@@ -323,7 +355,7 @@ public final class Controlador {
         errorCodigo = errorTexto = null;
         if (!fase.equals(LISTA) || pcs.isEmpty()) ponerFase(pcs.isEmpty() ? VINCULAR : LISTA);
         else emitir();
-        plat.abrirLanzador();
+        if (dentro) plat.abrirLanzador();                          // desde la interfaz del PC («Desvincular»)
     }
 
     private void aplicarRuta(PcGuardado p, Buscador.Ruta r) {

@@ -43,12 +43,11 @@ PC (Windows, Python 3.12, .venv)
  └─ extras: archivos.py, portapapeles.py, energia.py (apagar, volumen, multimedia), programador.py, macros.py
 
 Android (APK 2.0)
- ├─ Lanzador nativo: buscar PC (UDP en la WiFi → si no, túnel vía ntfy), escanear QR (zxing), huella
- │   (BiometricPrompt), token en Android Keystore
- ├─ La interfaz se descarga del PC (versión) y se sirve con WebViewAssetLoader en
- │   https://appassets.androidplatform.net  → contexto SEGURO (WebCodecs, portapapeles) incluso en la WiFi
- │   (contenido mixto permitido para hablar con http://IP-del-PC)
- ├─ Puente JS «PilotoApp»: escanear, huella, voz (SpeechRecognizer), portapapeles, archivos, avisos
+ ├─ Lanzador (web en assets, `/_app/`): vincular (QR con zxing o código corto), lista de PC, huella
+ │   (BiometricPrompt) al abrir; llaves cifradas con Android Keystore
+ ├─ Pasarela 127.0.0.1 (Java): la WebView carga la interfaz del PC por ella → contexto SEGURO (WebCodecs,
+ │   portapapeles) incluso por la WiFi (http), mismo origen; el Controlador elige WiFi o túnel sin recargar
+ ├─ Puente JS «PilotoApp»: escanear, huella, voz (SpeechRecognizer/TTS), portapapeles, descargas, avisos
  └─ Servicio de avisos (ntfy en streaming, cifrado) con notificación discreta
 
 Navegador de otro PC
@@ -129,8 +128,21 @@ Navegador de otro PC
   - `GET /api/movil/cita` (solo móviles vinculados): `{pc, lan, tun, cita}` para ponerse al día tras entrar
     (vinculado con el código corto o la cita renovada al «Desvincular todos»).
   - Vincular sin cámara: el lanzador busca PilotoPC en la WiFi (UDP) y canjea el código corto «ABCD-EFGH».
-  - Puente Android (F6): `PilotoApp.descargar(url, nombre)`, `escuchar(id)` → `window.__pilotoVoz(id, tipo,
-    texto)`, `pararEscucha()`, `hablar(texto)`, `callar()`, `copiar(texto)`, `escanear()` → `__pilotoQR`.
+  - Puente `window.PilotoApp` (`nucleo/Acciones`, envuelto por la actividad): las dos páginas comparten origen,
+    así que el permiso va por la ruta de la página a la vista (la actividad la sigue; fuera de la pasarela, nada):
+    - Lanzador (`/_app/…`): `estado() → JSON`, `version`, `vincular(texto QR)`, `escanear(id)` → `__pilotoQR(id,
+      texto|null)`, `buscarEnWifi`, `vincularCodigo(base, codigo)`, `anadir`, `conectar(pc)`, `reintentar`,
+      `verLista`, `olvidar(pc)`, `desbloquear` (solo si está bloqueado), `actualizar`.
+    - Interfaz del PC (el resto): `config() → {base:"", token, pc, nombre, ruta}`, `llaveRechazada` (401 o
+      `remoto_off`), `cambiarPc`, `olvidarEste`, `pantallaCompleta(si, horizontal)`, `mantenerEncendida(si)`,
+      `ajustesApp() → JSON`, `cambiarAjusteApp("huella"|"avisos", si)`, `actualizar`, `leerPortapapeles`,
+      `copiar`, `descargar(url, nombre)` (solo enlaces de la pasarela; el gestor de descargas va directo al PC),
+      `escuchar(id)` → `__pilotoVoz(id, tipo, texto)`, `pararEscucha`, `hablar(texto ≤ 4000)`, `callar`,
+      `escanear(id)`, `version`.
+    - De la app a la página: `__pilotoApp(estado)` (lanzador), `__pilotoAtras() → bool` (botón atrás: diálogos,
+      pantalla completa, subpantallas; si devuelve false la app pasa a segundo plano), `__pilotoAbrir("avisos")`,
+      `__pilotoAjustesApp(json)`.
+    - Bloqueada (huella pendiente): el lanzador solo puede `desbloquear` (lo demás se ignora) y `config()` da null.
 
 ## Fases (todas en la rama v2)
 
