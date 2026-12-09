@@ -1,4 +1,4 @@
-package com.pilotopc.movil;
+package com.pilotopc.movil.nucleo;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,8 +50,15 @@ public final class Descubridor {
         public final String version;
         public final int apkVersion;       // versionCode de la app Android que ofrece ese PC (0 = ninguna)
         public final String apkNombre;
+        /** Identificador del PC (PilotoPC 2.0; "" en los antiguos). */
+        public final String id;
 
         Pc(String host, int puerto, String nombre, String version, int apkVersion, String apkNombre) {
+            this(host, puerto, nombre, version, apkVersion, apkNombre, "");
+        }
+
+        Pc(String host, int puerto, String nombre, String version, int apkVersion, String apkNombre, String id) {
+            this.id = id == null ? "" : id;
             this.host = host;
             this.puerto = puerto;
             this.nombre = nombre == null || nombre.isEmpty() ? host : nombre;
@@ -61,8 +68,13 @@ public final class Descubridor {
         }
 
         public String url() {
+            return base() + "/";
+        }
+
+        /** «http://host:puerto» (sin barra final). */
+        public String base() {
             String h = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
-            return "http://" + h + ":" + puerto + "/";
+            return "http://" + h + ":" + puerto;
         }
 
         public String clave() {
@@ -146,7 +158,7 @@ public final class Descubridor {
         }
     }
 
-    static void porDifusion(Map<String, Pc> encontrados, int msTotal) {
+    public static void porDifusion(Map<String, Pc> encontrados, int msTotal) {
         byte[] mensaje = "PILOTOPC?".getBytes(StandardCharsets.UTF_8);
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
@@ -315,7 +327,7 @@ public final class Descubridor {
         }
         int puerto = numero(json, "puerto", PUERTO_WEB);
         return new Pc(host, puerto, texto(json, "nombre"), texto(json, "version"),
-                numero(json, "versionCode", 0), texto(json, "versionName"));
+                numero(json, "versionCode", 0), texto(json, "versionName"), texto(json, "pc"));
     }
 
     private static String texto(String json, String clave) {

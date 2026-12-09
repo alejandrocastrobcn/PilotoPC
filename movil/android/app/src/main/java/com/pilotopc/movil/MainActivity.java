@@ -1,5 +1,7 @@
 package com.pilotopc.movil;
 
+import com.pilotopc.movil.nucleo.Descubridor;
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;

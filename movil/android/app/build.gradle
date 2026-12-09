@@ -55,6 +55,9 @@ android {
             all {
                 // Pruebas contra un PilotoPC de verdad (ver movil/probar.sh); sin él, se saltan
                 environment 'PILOTOPC_PRUEBA', System.getenv('PILOTOPC_PRUEBA') ?: ''
+                // El núcleo contra un PilotoPC 2.0 de verdad (ruta de su v2.json); sin él, se salta
+                environment 'PILOTOPC_V2', System.getenv('PILOTOPC_V2') ?: ''
+                environment 'LC_ALL', 'C.UTF-8'          // nombres de archivo con tildes
                 testLogging { events 'passed', 'skipped', 'failed'; exceptionFormat 'full'; showStandardStreams true }
             }
         }
@@ -63,5 +66,7 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    // org.json de verdad para las pruebas en la JVM (el de Android solo existe en el teléfono)
+    testImplementation 'org.json:json:20250517'
     testImplementation 'org.robolectric:robolectric:4.18.1'
 }
