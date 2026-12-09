@@ -4,6 +4,8 @@ tareas.json
 resultados/
 registros/
 perfil_navegador/
+datos/
+motor/
 .copia_seguridad/
 .actualizado.json
 .sesion.json
@@ -13,3 +15,4 @@ __pycache__/
 minecraft_bot/node_modules/
 minecraft_bot/cache_auth/
 minecraft_bot/package-lock.json
+interfaz/node_modules/

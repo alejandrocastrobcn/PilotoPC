@@ -33,7 +33,8 @@ COPIAS = RAIZ / ".copia_seguridad"
 MARCA = RAIZ / ".actualizado.json"
 
 # Nunca se sobrescriben ni se borran
-PRESERVAR = ("config.json", "tareas.json", "resultados", "registros", "perfil_navegador", ".venv", ".copia_seguridad",
+PRESERVAR = ("config.json", "tareas.json", "resultados", "registros", "perfil_navegador", "datos", "motor", ".venv",
+             ".copia_seguridad",
              ".actualizado.json", ".sesion.json", ".git", "minecraft_bot/node_modules", "minecraft_bot/cache_auth",
              "minecraft_bot/package-lock.json")
 # Carpetas de código donde se eliminan los archivos que ya no existen en la versión nueva

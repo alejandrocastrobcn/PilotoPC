@@ -1,0 +1,98 @@
+# PilotoPC 2.0 — plan de trabajo
+
+Rama de trabajo: `v2`. El PC del usuario sigue `main` (1.4.x estable) y **solo recibe la 2.0 al final**
+(decisión del usuario: «todo junto al final»). Al terminar: versión 2.0.0, merge a `main`, push.
+
+## Decisiones del usuario (no re-preguntar)
+
+| Tema | Decisión |
+|---|---|
+| Acceso desde fuera de casa | **Túnel integrado** (cloudflared escondido dentro de PilotoPC, sin cuentas) |
+| Escribir en el PC desde el móvil | **Teclado del móvil** + barra de teclas especiales |
+| Diseño | **Gamer con toque minimalista de Apple**: oscuro, limpio, mucho aire, neón solo en detalles |
+| Seguridad | **Vincular con QR una vez + huella** (bloqueo del móvil) al abrir la app |
+| Extras (todos) | Avisos en el móvil · Órdenes a la IA por voz · Pasar archivos · Portapapeles compartido · Botones rápidos · Sonido del PC en el móvil · Programar tareas · Grabar macros |
+| Dispositivos | **Android (APK)** + **navegador de otro PC**. iPhone no. |
+| Entrega | Todo junto al final |
+| «Una sola app» | Ollama, Node y el túnel van escondidos dentro: un único icono (bandeja) y una única ventana |
+
+## Arquitectura
+
+```
+PC (Windows, Python 3.12, .venv)
+ ├─ pilotopc.py ─ app.py: instancia única, bandeja (pystray), ventana (pywebview → Edge WebView2;
+ │                si falla: msedge --app), autoarranque, cierre = a la bandeja
+ ├─ servidor (aiohttp, hilo propio): UI estática + API REST + WebSockets
+ │    /                 interfaz (Svelte compilado en piloto/web/)
+ │    /api/...          REST (auth: Bearer token de dispositivo, o token local de la ventana del PC)
+ │    /ws               eventos: registro en vivo, estado, avisos, portapapeles
+ │    /ws/pantalla      vídeo (H.264/VP8 → WebCodecs; JPEG si no hay WebCodecs) + entrada (clics, teclas)
+ │    /ws/sonido        audio del PC (Opus → WebCodecs AudioDecoder)
+ ├─ nucleo.py (se mantiene): tareas IA, repeticiones, parada, Minecraft
+ ├─ motor.py: Ollama escondido (`ollama serve` sin ventana; cierra la app de Ollama y su autoarranque;
+ │            FLASH_ATTENTION=1 + KV q8_0; se apaga al salir)
+ ├─ tunel.py: cloudflared escondido (quick tunnel → https://xxx.trycloudflare.com), vigilado y relanzado
+ ├─ cita.py: «punto de encuentro» en ntfy.sh: publica la URL actual del túnel CIFRADA (AES-GCM) en un
+ │           tema secreto; el móvil la lee para encontrar el PC desde cualquier red. También avisos push.
+ ├─ dispositivos.py: vinculación QR (código de un solo uso, 5 min), tokens por dispositivo (guardados con
+ │           hash), revocar, registro de conexiones, límites de intentos
+ ├─ pantalla/: captura (dxcam; mss de reserva) → codificador (PyAV: h264_nvenc/qsv/amf → libx264 → VP8
+ │           → JPEG) → envío con control de congestión; cursor aparte; multi-monitor; calidad adaptativa
+ ├─ entrada.py: clics/arrastres/rueda/teclas/texto Unicode (SendInput), teclas especiales
+ ├─ sonido.py: captura WASAPI loopback (PyAudioWPatch / soundcard) → Opus
+ └─ extras: archivos.py, portapapeles.py, energia.py (apagar, volumen, multimedia), programador.py, macros.py
+
+Android (APK 2.0)
+ ├─ Lanzador nativo: buscar PC (UDP en la WiFi → si no, túnel vía ntfy), escanear QR (zxing), huella
+ │   (BiometricPrompt), token en Android Keystore
+ ├─ La interfaz se descarga del PC (versión) y se sirve con WebViewAssetLoader en
+ │   https://appassets.androidplatform.net  → contexto SEGURO (WebCodecs, portapapeles) incluso en la WiFi
+ │   (contenido mixto permitido para hablar con http://IP-del-PC)
+ ├─ Puente JS «PilotoApp»: escanear, huella, voz (SpeechRecognizer), portapapeles, archivos, avisos
+ └─ Servicio de avisos (ntfy en streaming, cifrado) con notificación discreta
+
+Navegador de otro PC
+ └─ Lanzador fijo en GitHub Pages: muestra un QR; el móvil vinculado lo escanea y le pasa (cifrado, vía
+    ntfy) un acceso propio — como WhatsApp Web. Luego entra por el túnel (HTTPS). Pide el PIN del PC
+    en cada sesión (puede ser un ordenador compartido).
+```
+
+### Por qué así
+- **WebCodecs solo existe en contextos seguros** (HTTPS o localhost). Ventana del PC = localhost ✓;
+  túnel = HTTPS ✓; app Android = origen https de assets ✓. Un navegador por la WiFi (http) cae a JPEG.
+- **Vídeo comprimido** (H.264 por la gráfica si se puede) ≈ 1–3 Mbit/s frente a ~10 Mbit/s de JPEG.
+- **El túnel lo ve Cloudflare** (TLS termina en su borde). Aceptado: servicio de confianza. Los secretos
+  (token) nunca viajan en la URL; el contenido de la cita en ntfy va cifrado.
+- **UAC / pantalla segura** no se puede ver ni controlar sin un servicio de sistema: limitación conocida.
+
+## Protocolos (mantener coherentes)
+
+- Auth REST: `Authorization: Bearer <token>`; WS: primer mensaje `{"t":"auth","token":...}`.
+  Ventana del PC: token local aleatorio por arranque (`?local=`), nunca sale del PC.
+- QR de vinculación (JSON, base64url): `{"v":2,"pc":id,"nombre":..,"lan":["ip:puerto"],"tun":url|null,
+  "cita":{"tema":..,"clave":..},"codigo":..}` — `codigo` de un solo uso, caduca a los 5 min.
+- Cita (ntfy): mensaje = base64(AES-GCM(clave, JSON {"url":..,"lan":[..],"ts":..})). Se publica al
+  cambiar la URL y cada 6 h (ntfy guarda 12 h).
+- `/ws/pantalla` binario: cabecera 1 byte tipo (1 = vídeo clave, 2 = vídeo delta, 3 = JPEG, 4 = cursor)
+  + 8 bytes marca de tiempo; texto JSON para control (`config`, `pedir_clave`, `stats`, entrada).
+
+## Fases (todas en la rama v2)
+
+- [ ] F1 Base: servidor aiohttp + auth + eventos; app (ventana pywebview + bandeja + instancia única);
+      motor Ollama escondido; migración de config; dependencias y arranque tolerante a fallos
+- [ ] F2 Interfaz: sistema de diseño + todas las pantallas (Inicio/IA, modos, registro, resultados,
+      tareas, ajustes, modelo, 🩺, dispositivos) — escritorio y móvil
+- [ ] F3 Pantalla remota: captura, codificadores, WebCodecs, entrada, gestos, teclado, multi-monitor,
+      calidad adaptativa, sonido
+- [ ] F4 Acceso desde cualquier red: cloudflared, cita ntfy, vinculación QR, huella, dispositivos,
+      seguridad (límites, registro), lanzador para otro PC
+- [ ] F5 Extras: avisos, voz, archivos, portapapeles, botones rápidos, programador, macros
+- [ ] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos
+- [ ] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
+
+## Cómo se prueba (sin el PC del usuario)
+- Interfaz: Playwright (Chromium) a tamaño PC y móvil, capturas revisadas.
+- Vídeo: en Chromium de Playwright no hay H.264 → se prueba con VP8; H.264 se negocia por capacidad.
+- ntfy / túnel: imitaciones locales fieles (aquí no hay salida a ntfy.sh ni a Cloudflare).
+- Windows (dxcam, WASAPI, SendInput, pywebview, bandeja): código aislado con alternativas; lo que solo
+  existe en Windows se prueba en su PC al final y lo cubre 🩺.

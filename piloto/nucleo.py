@@ -4,6 +4,7 @@ control remoto del móvil."""
 from __future__ import annotations
 
 import threading
+import time
 import traceback
 from datetime import datetime
 
@@ -29,6 +30,10 @@ class Nucleo:
         self._puente_cfg = None
         self.oyentes_estado = []          # funciones(ocupado: bool) -> se llaman desde otro hilo
         self.oyentes_config = []          # funciones() cuando el núcleo cambia la configuración solo
+        self.oyentes_evento = []          # funciones(evento: dict): avisos para la interfaz (modelo, fin de tarea…)
+        self.estado_modelo = {"ok": None, "texto": "Comprobando el modelo…", "descargando": False}
+        self._auto_descarga_hecha = False
+        self._ultimo_exito = None
         self.ultimo_resultado: str = ""
         self.remoto = None
         self.bloqueo: str | None = None   # texto si ahora mismo no se pueden lanzar tareas (p. ej. actualizando)
@@ -52,6 +57,91 @@ class Nucleo:
 
     def cliente_llm(self) -> ClienteLLM:
         return ClienteLLM(self.cfg["llm"], self.log, self.parar, al_problema=self.problema_ia)
+
+    def emitir(self, evento: dict):
+        """Avisa a la interfaz (PC, móvil, navegador) de algo que ha pasado."""
+        for f in list(self.oyentes_evento):
+            try:
+                f(evento)
+            except Exception:
+                pass
+
+    def estado(self) -> dict:
+        """Resumen para la interfaz."""
+        t = self.trabajo or {}
+        return {
+            "ocupado": self.ocupado,
+            "trabajo": {"modo": t.get("modo"), "instruccion": t.get("instruccion"), "origen": t.get("origen", "pc"),
+                        "repeticiones": t.get("repeticiones"), "inicio": t.get("inicio")} if t else None,
+            "modelo": {**self.estado_modelo, "nombre": self.cfg["llm"].get("modelo")},
+            "diagnosticando": self.diagnosticando,
+            "bloqueo": self.bloqueo,
+            "ultimo_resultado": self.ultimo_resultado,
+            "ultimo_exito": self._ultimo_exito,
+        }
+
+    # ------------------------------------------------------------ modelo de IA ----
+    def comprobar_modelo(self, auto_descargar: bool = True) -> dict:
+        """Enciende el motor si hace falta y mira si el modelo está listo (bloquea: llámalo en un hilo)."""
+        self.estado_modelo = {**self.estado_modelo, "ok": None, "texto": "Comprobando el modelo…"}
+        self.emitir({"t": "modelo", **self.estado_modelo})
+        try:
+            asegurar_ollama(self.cfg["llm"], self.log)
+            ok, msg = self.cliente_llm().comprobar()
+        except Exception as e:  # noqa: BLE001
+            ok, msg = False, f"Error comprobando el modelo: {e}"
+        self.estado_modelo = {**self.estado_modelo, "ok": ok, "texto": msg}
+        self.emitir({"t": "modelo", **self.estado_modelo})
+        if not ok and msg.startswith("Falta descargar") and auto_descargar and not self._auto_descarga_hecha:
+            self._auto_descarga_hecha = True  # la primera vez lo descarga solo
+            self.log("⬇ Falta el modelo de IA: lo descargo automáticamente (solo esta vez).", "aviso")
+            threading.Thread(target=self.descargar_modelos, daemon=True).start()
+        elif not ok and "no responde" in msg:
+            self.log("ℹ No encuentro el motor de IA (Ollama). Vuelve a ejecutar INSTALAR.bat (lo instala solo) "
+                     "y pulsa ↻.", "aviso")
+        return self.estado_modelo
+
+    def descargar_modelos(self, nombres: list[str] | None = None) -> bool:
+        """Descarga los modelos configurados (o los indicados) mostrando el progreso. Bloquea."""
+        if self.estado_modelo.get("descargando"):
+            return False
+        llm = self.cfg["llm"]
+        modelos = nombres or [m for m in dict.fromkeys([llm.get("modelo"), llm.get("modelo_texto")]) if m]
+        self.estado_modelo = {**self.estado_modelo, "descargando": True}
+        self.emitir({"t": "modelo", **self.estado_modelo})
+        ok = True
+        try:
+            cliente = self.cliente_llm()
+            for m in modelos:
+                self.log(f"⬇ Descargando {m} (puede tardar varios minutos)…")
+                cliente.descargar_modelo(m)
+            self.log("✅ Modelo descargado.", "resultado")
+        except ErrorLLM as e:
+            ok = False
+            self.log(f"❌ {e}", "error")
+        finally:
+            self.estado_modelo = {**self.estado_modelo, "descargando": False}
+        self.comprobar_modelo(auto_descargar=False)
+        return ok
+
+    # --------------------------------------------------------------- Minecraft ----
+    def detectar_lan(self) -> list[dict]:
+        """Busca mundos de Minecraft abiertos en LAN (4 s) y apunta el primero. Bloquea."""
+        from .agente_minecraft import detectar_lan
+        self.log("🔍 Buscando mundos abiertos en LAN (4 s)… Abre tu mundo: Esc → «Abrir en LAN».")
+        try:
+            mundos = detectar_lan()
+        except OSError as e:
+            self.log(f"❌ No se pudo escuchar la red local: {e}", "error")
+            return []
+        if not mundos:
+            self.log("No encontré ningún mundo LAN. ¿Está abierto con «Abrir en LAN»?", "aviso")
+            return []
+        m = mundos[0]
+        self.cfg["minecraft"]["host"], self.cfg["minecraft"]["puerto"] = m["host"], m["puerto"]
+        self._config_cambiada()
+        self.log(f"✅ Mundo encontrado: «{m['mundo']}» en {m['host']}:{m['puerto']}", "resultado")
+        return mundos
 
     def _config_cambiada(self):
         """El núcleo cambió un ajuste solo: guardarlo y avisar a la ventana."""
@@ -152,6 +242,9 @@ class Nucleo:
             return "Escribe una instrucción."
         self.parar.clear()
         self.trabajo = dict(trabajo)
+        self.trabajo.setdefault("origen", "pc")
+        self.trabajo["inicio"] = time.time()
+        self._ultimo_exito = None
         self.hilo = threading.Thread(target=self._correr, args=(self.trabajo,), daemon=True)
         self.hilo.start()
         self._avisar(True)
@@ -302,6 +395,8 @@ class Nucleo:
         except Detenido:
             self.log("■ Detenido por el usuario.", "aviso")
         except Exception as e:
+            self._ultimo_exito = False
+            self.ultimo_resultado = str(e)
             self.log(f"❌ {e}", "error")
             try:
                 with open(CARPETA_REGISTROS / "errores.log", "a", encoding="utf-8") as f:
@@ -323,8 +418,12 @@ class Nucleo:
             if hubo_resultados and archivo_res.exists():
                 self.log(f"📄 Resultados guardados en: {archivo_res}")
             self.log("══ Fin", "titulo")
+            fin = {"t": "fin_tarea", "modo": modo, "instruccion": str(trabajo.get("instruccion", ""))[:200],
+                   "ok": self._ultimo_exito, "resumen": self.ultimo_resultado,
+                   "detenido": self.parar.is_set(), "segundos": round(time.time() - trabajo.get("inicio", time.time()))}
             self.trabajo = None
             self._avisar(False)
+            self.emitir(fin)
 
     def _una_vez(self, agente, instruccion, max_pasos, i, total, archivo_res, contexto="", titulo="Repetición"):
         etiqueta = f"{i}/{total if total > 0 else '∞'}" if titulo == "Repetición" else f"#{i}"
@@ -334,6 +433,7 @@ class Nucleo:
         except TareaCancelada as e:
             self.log(f"■ Tarea cancelada: {e}", "aviso")
             return None
+        self._ultimo_exito = bool(res.exito)
         icono = "✅" if res.exito else "⚠"
         self.log(f"{icono} {res.resumen or ('Hecho' if res.exito else 'No terminada')} "
                  f"({res.pasos} pasos, {res.segundos:.0f} s)", "resultado")

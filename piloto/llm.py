@@ -190,7 +190,7 @@ class ClienteLLM:
             modelos = self.listar_modelos()
         except ErrorLLM as e:
             if self.es_ollama:
-                return False, "Ollama no responde. ¿Está instalado y abierto? (https://ollama.com/download)"
+                return False, "El motor de IA (Ollama) no responde. ¿Está instalado? Ejecuta INSTALAR.bat."
             return False, str(e)
         faltan = []
         for m in {self.cfg.get("modelo"), self.cfg.get("modelo_texto")} - {None, ""}:
@@ -300,7 +300,7 @@ class ClienteLLM:
         try:
             r = self._post(self.base + "/api/chat", payload, al_trozo=al_trozo, cortar=cortar)
         except requests.ConnectionError as e:
-            raise ErrorLLM("No se puede conectar con Ollama. Ábrelo (icono de la llama) y vuelve a intentarlo.") from e
+            raise ErrorLLM("No se puede conectar con el motor de IA (Ollama). Pulsa ↻ para reintentar; si sigue igual, ejecuta INSTALAR.bat.") from e
         except requests.Timeout as e:
             raise ErrorLLM("El modelo tardó demasiado en responder (sube 'tiempo máximo' en Ajustes "
                            "o usa un modelo más pequeño).") from e
@@ -499,6 +499,10 @@ def asegurar_ollama(cfg_llm: dict, log=None) -> bool:
     log = log or (lambda *a, **k: None)
     if cfg_llm.get("backend", "ollama") != "ollama":
         return True
+    from . import motor
+    integrado = motor.asegurar(cfg_llm, log)   # 2.0: Ollama escondido dentro de PilotoPC
+    if integrado is not None:
+        return integrado
     base = cfg_llm.get("url", "http://localhost:11434").rstrip("/")
     sesion = requests.Session()
     sesion.trust_env = False

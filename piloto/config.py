@@ -12,6 +12,8 @@ CARPETA_RESULTADOS = RAIZ / "resultados"
 CARPETA_REGISTROS = RAIZ / "registros"
 CARPETA_PERFIL = RAIZ / "perfil_navegador"
 CARPETA_BOT = RAIZ / "minecraft_bot"
+CARPETA_DATOS = RAIZ / "datos"          # 2.0: dispositivos vinculados, macros, programadas… (se conserva)
+CARPETA_RECIBIDOS = Path.home() / "Downloads" / "PilotoPC"   # archivos que envías desde el móvil
 
 PREDETERMINADA = {
     "llm": {
@@ -26,6 +28,7 @@ PREDETERMINADA = {
         "contexto": 16384,
         "tiempo_max": 300,            # segundos máximos por respuesta
         "pensar": False,              # modelos "thinking": pensar antes de responder (más lento)
+        "motor_integrado": True,      # Ollama trabaja escondido dentro de PilotoPC (sin icono ni ventana)
         "coordenadas": "auto",        # auto | pixel | norm1000
     },
     "escritorio": {
@@ -64,10 +67,19 @@ PREDETERMINADA = {
         "max_pasos": 40,
     },
     "remoto": {
-        "activo": False,
+        "activo": False,              # permitir conectarse desde el móvil / otros dispositivos
         "puerto": 8765,
-        "pin": "",                    # se genera solo la primera vez
-        "permitir_captura": True,
+        "pin": "",                    # se genera solo la primera vez (2.º factor en navegadores de otros PC)
+        "permitir_captura": True,     # dejar ver la pantalla del PC
+        "permitir_control": True,     # dejar usar ratón y teclado del PC desde el móvil
+        "tunel": True,                # acceso desde cualquier red (túnel integrado)
+        "aviso_en_pc": True,          # aviso discreto en el PC mientras alguien lo ve o lo controla
+    },
+    "pantalla": {
+        "calidad": "auto",            # auto | alta | media | baja
+        "fps": 30,                    # máximo de imágenes por segundo
+        "codec": "auto",              # auto | h264 | vp8 | jpeg
+        "sonido": False,              # enviar también el sonido del PC
     },
     "actualizaciones": {
         "repo": "alejandrocastrobcn/PilotoPC",  # repositorio de GitHub de donde se actualiza
@@ -79,6 +91,7 @@ PREDETERMINADA = {
         "tecla_parar": "f12",
         "tema": "dark",
         "iniciar_con_windows": True,  # abrir PilotoPC (minimizado) al encender el PC
+        "cerrar_a_bandeja": True,     # la X esconde la ventana; PilotoPC sigue junto al reloj
     },
 }
 
@@ -115,5 +128,5 @@ def guardar(cfg: dict) -> None:
 
 
 def asegurar_carpetas() -> None:
-    for c in (CARPETA_RESULTADOS, CARPETA_REGISTROS):
+    for c in (CARPETA_RESULTADOS, CARPETA_REGISTROS, CARPETA_DATOS):
         c.mkdir(parents=True, exist_ok=True)
