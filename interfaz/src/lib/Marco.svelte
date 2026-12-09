@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square } from '@lucide/svelte';
+  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye } from '@lucide/svelte';
   import { tienda } from './tienda.svelte';
   import { rutas } from './rutas.svelte';
   import Logo from './Logo.svelte';
@@ -30,6 +30,13 @@
   const m = $derived(tienda.estado.modelo);
   const estadoModelo = $derived(m.descargando ? 'aviso' : m.ok === true ? 'ok' : m.ok === false ? 'error' : 'apagado');
   const p = $derived(tienda.estado.progreso);
+  const viendo = $derived(tienda.esLocal ? tienda.viendo : []);
+  let cortando = $state(false);
+  async function cortar() {
+    cortando = true;
+    await tienda.hacer('POST', '/api/pantalla/cortar', {}, 'Conexión cortada');
+    cortando = false;
+  }
   const fase = $derived(p?.fase === 'pensando' ? 'Pensando' : p?.fase === 'actuando' ? 'Actuando' : p?.fase === 'mirando' ? 'Mirando' : 'Preparando');
 </script>
 
@@ -72,10 +79,20 @@
     {#if !tienda.conectado && tienda.fase === 'lista'}
       <div class="sin-conexion" role="status"><Punto estado="aviso" latido /> Reconectando con el PC…</div>
     {/if}
+    {#if viendo.length}
+      <div class="viendo" role="status">
+        <span class="ojo"><Eye size={15} /></span>
+        <span class="quien">
+          {#if viendo.length === 1}<strong>«{viendo[0]}»</strong> está viendo tu pantalla
+          {:else}<strong>{viendo.length} dispositivos</strong> están viendo tu pantalla ({viendo.join(', ')}){/if}
+        </span>
+        <button onclick={cortar} disabled={cortando}>Cortar</button>
+      </div>
+    {/if}
     {@render children()}
   </main>
 
-  {#if tienda.ocupado && rutas.seccion !== 'inicio'}
+  {#if tienda.ocupado && rutas.seccion !== 'inicio' && rutas.seccion !== 'pantalla'}
     <div class="trabajando" role="status">
       <a href="#/inicio" class="info">
         <span class="anillo"></span>
@@ -90,7 +107,7 @@
     </div>
   {/if}
 
-  <nav class="inferior solo-movil" aria-label="Secciones">
+  <nav class="inferior solo-movil" class:oculta={rutas.seccion === 'pantalla'} aria-label="Secciones">
     {#each inferior as e (e.id)}
       {@const Icono = e.icono}
       {@const activa = e.id === 'mas' ? enMas : rutas.seccion === e.id}
@@ -142,6 +159,22 @@
     backdrop-filter: blur(10px); border-bottom: 1px solid rgba(251, 191, 36, 0.18);
   }
 
+  .viendo {
+    position: sticky; top: 0; z-index: 21; display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 8px 14px; background: linear-gradient(90deg, rgba(34, 211, 238, 0.13), rgba(139, 92, 246, 0.13));
+    border-bottom: 1px solid rgba(34, 211, 238, 0.22); font-size: 13.5px; color: var(--texto);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .viendo .ojo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(34, 211, 238, 0.18); color: var(--acento); animation: latido 2s ease-in-out infinite; }
+  .viendo .quien { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viendo strong { font-weight: 620; }
+  .viendo button {
+    flex-shrink: 0; height: 28px; padding: 0 14px; border: 0; border-radius: 99px; background: #ef4444; color: #fff;
+    font: 600 12.5px var(--letra);
+  }
+  .viendo button:hover { background: #f05252; }
+  .viendo button:disabled { opacity: 0.6; }
+
   .trabajando {
     position: fixed; z-index: 40; left: calc(var(--barra-lateral) / 2 + 50%); translate: -50% 0; /* «translate» y no «transform»: la animación de entrada usa transform */
     bottom: 22px; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px; max-width: min(620px, calc(100vw - var(--barra-lateral) - 40px));
@@ -165,10 +198,17 @@
   }
   .parar:hover { background: #f05252; }
 
+  /* móvil en horizontal viendo la pantalla del PC: todo el ancho para la imagen */
+  @media (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
+    .marco.pantalla-completa { grid-template-columns: 1fr; }
+    .marco.pantalla-completa .lateral { display: none !important; }
+  }
+
   @media (max-width: 760px) {
     .marco { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
     main { padding-bottom: calc(var(--barra-inferior) + var(--seguro-abajo) + 8px); }
     .marco.pantalla-completa main { padding-bottom: 0; }
+    .inferior.oculta { display: none !important; }
     .inferior {
       position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around;
       height: calc(var(--barra-inferior) + var(--seguro-abajo)); padding: 6px 6px var(--seguro-abajo);

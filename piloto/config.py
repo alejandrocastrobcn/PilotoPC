@@ -79,7 +79,7 @@ PREDETERMINADA = {
         "calidad": "auto",            # auto | alta | media | baja
         "fps": 30,                    # máximo de imágenes por segundo
         "codec": "auto",              # auto | h264 | vp8 | jpeg
-        "sonido": False,              # enviar también el sonido del PC
+        "sonido": True,               # permitir oír el sonido del PC (solo suena si el móvil activa el altavoz)
     },
     "actualizaciones": {
         "repo": "alejandrocastrobcn/PilotoPC",  # repositorio de GitHub de donde se actualiza

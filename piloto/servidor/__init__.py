@@ -190,6 +190,11 @@ class Servidor:
         app["servidor"] = self
         rutas.registrar(app)
         app.router.add_get("/ws", self._ws_eventos)
+        try:
+            from ..pantalla import Pantalla
+            (self.extras.get("pantalla") or Pantalla(self)).registrar(app)
+        except Exception as e:  # noqa: BLE001  (p. ej. falta numpy/av: todo lo demás sigue funcionando)
+            self.nucleo.log(f"⚠ La pantalla remota no está disponible: {e}", "aviso")
         app.router.add_get("/app.apk", self._apk)
         app.router.add_get("/PilotoPC.apk", self._apk)
         app.router.add_route("*", "/api/{resto:.*}", self._no_existe)
@@ -262,6 +267,11 @@ class Servidor:
             for c in list(self.clientes):
                 if c.quien.get("tipo") != "local":
                     await c.ws.close(code=4403, message=b"acceso remoto desactivado")
+            for f in list(self.extras.get("al_cerrar_remotos", [])):
+                try:
+                    await f()
+                except Exception:  # noqa: BLE001
+                    pass
         asyncio.run_coroutine_threadsafe(cerrar(), self.loop)
 
     async def _apagar(self):
@@ -275,6 +285,9 @@ class Servidor:
 
     def detener(self):
         self.descubridor.detener()
+        pantalla = self.extras.get("pantalla")
+        if pantalla:
+            pantalla.detener()
         if self.loop and self.loop.is_running():
             self.loop.call_soon_threadsafe(self.loop.stop)
         if self.hilo and self.hilo.is_alive() and self.hilo is not threading.current_thread():
@@ -453,7 +466,8 @@ class Servidor:
         cliente = _Cliente(ws, q)
         n = self.nucleo
         await ws.send_str(json.dumps({"t": "hola", "quien": q, "version": VERSION, "arranque": self.arranque,
-                                      "estado": n.estado(), "registro": n.registro.desde(0)[-400:]},
+                                      "estado": n.estado(), "registro": n.registro.desde(0)[-400:],
+                                      "viendo": self.extras["pantalla"].quienes() if "pantalla" in self.extras else []},
                                      ensure_ascii=False))
         cliente.tarea = asyncio.ensure_future(cliente.escribir())
         self.clientes.add(cliente)

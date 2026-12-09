@@ -69,6 +69,7 @@ class Tienda {
   tareas = $state<Tarea[]>([]);
   dispositivos = $state<Dispositivo[]>([]);
   conexiones = $state(0);
+  viendo = $state<string[]>([]);            // quién está viendo la pantalla de este PC ahora mismo
   actualizacion = $state<Actualizacion | null>(null);
   ultimoFin = $state<FinTarea | null>(null);
   avisos = $state<Aviso[]>([]);
@@ -278,6 +279,7 @@ class Tienda {
         this.registro = (ev.registro as Linea[]).slice(-MAX_LINEAS);
         if (this.arranque && ev.arranque !== this.arranque) this.cargarTodo();
         this.arranque = ev.arranque;
+        this.viendo = ev.viendo ?? [];
         get<{ ts: number }>('/api/tiempo').then((r) => (this.desfase = r.ts - Date.now() / 1000)).catch(() => {});
         break;
       }
@@ -334,6 +336,9 @@ class Tienda {
         break;
       case 'conexiones':
         this.conexiones = ev.n;
+        break;
+      case 'pantalla':
+        this.viendo = ev.viendo ?? [];
         break;
       case 'actualizacion': {
         const { t: _t, ...a } = ev;

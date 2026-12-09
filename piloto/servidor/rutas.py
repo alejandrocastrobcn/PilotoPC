@@ -272,6 +272,18 @@ async def pin_nuevo(request):
     return _json({"ok": True, "pin": pin})
 
 
+async def pantalla_cortar(request):
+    """Desde la ventana del PC: echa a quien esté viendo la pantalla u oyendo el sonido."""
+    s = _srv(request)
+    if not _es_local(request):
+        return _error("Solo desde la ventana del PC.", 403)
+    p = s.extras.get("pantalla")
+    if p:
+        await p.cortar()
+        s.nucleo.log("✋ Conexiones a la pantalla cortadas desde el PC.", "aviso")
+    return _json({"ok": True})
+
+
 async def abrir_carpeta(request):
     """Abre en el Explorador la carpeta de resultados o de registros (solo en el PC)."""
     if not _es_local(request):
@@ -503,6 +515,7 @@ def registrar(app: web.Application):
     r.add_post("/api/app/salir", app_salir)
     r.add_post("/api/pin/nuevo", pin_nuevo)
     r.add_post("/api/abrir", abrir_carpeta)
+    r.add_post("/api/pantalla/cortar", pantalla_cortar)
     r.add_post("/api/actualizar", actualizar)
     r.add_get("/api/dispositivos", dispositivos_lista)
     r.add_delete("/api/dispositivos/{id}", dispositivos_borrar)

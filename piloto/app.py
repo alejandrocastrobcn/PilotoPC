@@ -461,6 +461,7 @@ class App:
         self.servidor = Servidor(self.nucleo, shell=self)
         self.actualizador = Actualizador(self.nucleo, self._reiniciar_para_actualizar)
         self.servidor.extras["actualizador"] = self.actualizador
+        self.servidor.extras.setdefault("al_ver_pantalla", []).append(self._al_ver_pantalla)
         self.servidor.al_cambiar_puerto = lambda _p: self.ventana and self.ventana.ir_a(self.servidor.url_local())
         self.ventana: _Ventana | None = None
         self.bandeja: Bandeja | None = None
@@ -563,6 +564,12 @@ class App:
         _guardar_json(ARCHIVO_VENTANA, self.preferencias)
 
     # ----------------------------------------------------------- avisos y estado ----
+    def _al_ver_pantalla(self, nombre: str, empieza: bool):
+        """Aviso discreto en el PC cuando alguien empieza a ver la pantalla desde fuera."""
+        if empieza and self.bandeja:
+            self.bandeja.avisar(f"«{nombre}» está viendo tu pantalla. Puedes cortarlo en PilotoPC › Inicio.",
+                                "PilotoPC · pantalla compartida")
+
     def _al_cambiar_estado(self, ocupado: bool):
         if self.bandeja:
             t = self.nucleo.trabajo or {}

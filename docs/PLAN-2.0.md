@@ -73,8 +73,16 @@ Navegador de otro PC
   "cita":{"tema":..,"clave":..},"codigo":..}` — `codigo` de un solo uso, caduca a los 5 min.
 - Cita (ntfy): mensaje = base64(AES-GCM(clave, JSON {"url":..,"lan":[..],"ts":..})). Se publica al
   cambiar la URL y cada 6 h (ntfy guarda 12 h).
-- `/ws/pantalla` binario: cabecera 1 byte tipo (1 = vídeo clave, 2 = vídeo delta, 3 = JPEG, 4 = cursor)
-  + 8 bytes marca de tiempo; texto JSON para control (`config`, `pedir_clave`, `stats`, entrada).
+- `/ws/pantalla` binario: cabecera de 9 bytes `struct ">BII"` = tipo (1 = vídeo clave, 2 = vídeo delta,
+  3 = JPEG) + nº de fotograma + ms; luego los datos (H.264 Annex B / VP8 / JPEG).
+  JSON servidor→cliente: `hola` (monitores, control, calidad, fps, pc), `video` (códec, tamaño, monitor,
+  motor), `cursor` {x, y normalizados, v, forma}, `stats`, `aviso`, `error`.
+  JSON cliente→servidor: `ack` {n} (máx. 3 fotogramas en vuelo; 2 con JPEG), `config` {codecs, calidad,
+  fps, monitor}, `clave`, `pausa`, `ping` y entrada: `mover`, `rel`, `boton`, `clic`, `rueda`
+  (dy > 0 = arriba, como Windows), `tecla` {tecla, mods}, `tecla_abajo`/`tecla_arriba`, `texto`.
+  Cierres: 4401 sin sesión, 4403 sin permiso, 4409 cortado desde el PC, 4429 demasiadas sesiones.
+- `/ws/sonido`: tras auth el cliente pide `{"formato":"opus"|"pcm"}`; tramas `0x05`+Opus (48 kHz estéreo)
+  o `0x06`+PCM s16 (24 kHz mono). 4403 si el sonido está desactivado en Ajustes.
 
 ## Fases (todas en la rama v2)
 
@@ -82,7 +90,7 @@ Navegador de otro PC
       motor Ollama escondido; migración de config; dependencias y arranque tolerante a fallos
 - [x] F2 Interfaz: sistema de diseño + todas las pantallas (Inicio/IA, modos, registro, resultados,
       tareas, ajustes, modelo, 🩺, dispositivos) — escritorio y móvil
-- [ ] F3 Pantalla remota: captura, codificadores, WebCodecs, entrada, gestos, teclado, multi-monitor,
+- [x] F3 Pantalla remota: captura, codificadores, WebCodecs, entrada, gestos, teclado, multi-monitor,
       calidad adaptativa, sonido
 - [ ] F4 Acceso desde cualquier red: cloudflared, cita ntfy, vinculación QR, huella, dispositivos,
       seguridad (límites, registro), lanzador para otro PC
@@ -92,7 +100,7 @@ Navegador de otro PC
 
 ## Cómo se prueba (sin el PC del usuario)
 - Interfaz: Playwright (Chromium) a tamaño PC y móvil, capturas revisadas.
-- Vídeo: en Chromium de Playwright no hay H.264 → se prueba con VP8; H.264 se negocia por capacidad.
+- Vídeo: el Chromium de Playwright sí decodifica H.264 con WebCodecs → se prueba H.264, VP8 y JPEG.
 - ntfy / túnel: imitaciones locales fieles (aquí no hay salida a ntfy.sh ni a Cloudflare).
 - Windows (dxcam, WASAPI, SendInput, pywebview, bandeja): código aislado con alternativas; lo que solo
   existe en Windows se prueba en su PC al final y lo cubre 🩺.

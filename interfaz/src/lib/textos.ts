@@ -84,7 +84,7 @@ export const CAMPOS: Record<string, InfoCampo> = {
   'pantalla.codec': {
     etiqueta: 'Formato de vídeo', opciones: { auto: 'Automático', h264: 'H.264', vp8: 'VP8', jpeg: 'Imágenes' }, avanzado: true,
   },
-  'pantalla.sonido': { etiqueta: 'Sonido del PC', ayuda: 'Oír en el móvil lo que suena en el PC.' },
+  'pantalla.sonido': { etiqueta: 'Sonido del PC', ayuda: 'Permitir oír en el móvil lo que suena en el PC. Solo se envía cuando activas el altavoz en la pantalla remota.' },
   // Actualizaciones
   'actualizaciones.automaticas': { etiqueta: 'Actualizar solo', ayuda: 'Instala las versiones nuevas sin preguntar (nunca en mitad de una tarea).' },
   'actualizaciones.cada_minutos': { etiqueta: 'Mirar si hay versión nueva cada', sufijo: 'min' },
