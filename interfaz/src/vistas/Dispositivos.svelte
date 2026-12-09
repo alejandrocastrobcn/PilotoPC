@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Smartphone, Laptop, QrCode, KeyRound, Eye, EyeOff, RefreshCw, Pencil, Unplug, Wifi, Globe, Copy, Settings } from '@lucide/svelte';
+  import { Smartphone, Laptop, QrCode, KeyRound, Eye, EyeOff, RefreshCw, Pencil, Unplug, Wifi, Globe, Copy, Settings, ScanQrCode, RotateCw, ShieldX, Power } from '@lucide/svelte';
   import { tienda, type Dispositivo } from '../lib/tienda.svelte';
   import { post, patch } from '../lib/api';
   import { haceCuanto } from '../lib/formato';
@@ -9,12 +9,44 @@
   import Campo from '../lib/ui/Campo.svelte';
   import Punto from '../lib/ui/Punto.svelte';
   import Tarjeta from '../lib/ui/Tarjeta.svelte';
+  import AbrirEnOtro from './dispositivos/AbrirEnOtro.svelte';
+  import Actividad from './dispositivos/Actividad.svelte';
 
   const remoto = $derived(!!tienda.sistema?.remoto);
   const tunel = $derived(tienda.sistema?.tunel);
   const pin = $derived(tienda.config?.pin ?? null);
   const yo = $derived(tienda.quien?.id);
   const puedeVincular = $derived(tienda.quien?.tipo !== 'navegador');
+  const esMovil = $derived(tienda.quien?.tipo === 'movil');
+  const tunelEncendido = $derived(tienda.config?.valores?.remoto?.tunel !== false);
+  const hostTunel = $derived(tunel?.url?.replace(/^https:\/\//, '') ?? '');
+  const lanzador = $derived(tunel?.lanzador ?? '');
+
+  // ---- túnel ----
+  let reiniciando = $state(false);
+  async function nuevaDireccion() {
+    reiniciando = true;
+    await tienda.hacer('POST', '/api/tunel/reiniciar', {}, tunel?.fase === 'error' ? 'Reintentando…' : 'Pidiendo una dirección nueva…');
+    reiniciando = false;
+  }
+  async function encenderTunel() {
+    const e = await tienda.cambiarAjuste('remoto', 'tunel', true);
+    if (e) tienda.avisar('error', 'No se pudo encender', e);
+  }
+
+  // ---- abrir en otro ordenador (desde el móvil) ----
+  let hojaAbrir = $state(false);
+
+  // ---- móvil perdido ----
+  let hojaTodos = $state(false);
+  let quitandoTodos = $state(false);
+  async function quitarTodos() {
+    quitandoTodos = true;
+    const r = await tienda.hacer<{ n: number }>('POST', '/api/dispositivos/desvincular-todos', {}, 'Todos desvinculados');
+    if (r) tienda.dispositivos = [];
+    quitandoTodos = false;
+    hojaTodos = false;
+  }
 
   // ---- acceso remoto ----
   let cambiando = $state(false);
@@ -155,15 +187,45 @@
           <div class="via">
             <Globe size={16} />
             <span>Cualquier red</span>
-            <span class="valor">{tunel.activo ? 'Disponible' : tunel.estado}</span>
-            <Punto estado={tunel.activo ? 'ok' : tunel.error ? 'error' : 'aviso'} latido={!tunel.activo && !tunel.error} />
+            <span class="valor">{tunel.activo ? 'Disponible' : tunel.fase === 'error' ? 'Sin conexión' : tunel.estado}</span>
+            <Punto estado={tunel.activo ? 'ok' : tunel.fase === 'error' ? 'error' : tunel.fase === 'apagado' ? 'apagado' : 'aviso'}
+              latido={!tunel.activo && tunel.fase !== 'error' && tunel.fase !== 'apagado'} />
           </div>
+          {#if tunel.fase === 'descargando'}
+            <div class="detalle-tunel">
+              <span class="progreso"><span style="width: {Math.round((tunel.progreso ?? 0) * 100)}%"></span></span>
+              <span class="terciario diminuto">Solo la primera vez: el conector oficial de Cloudflare (unos 55 MB), comprobado y firmado.</span>
+            </div>
+          {:else if tunel.fase === 'error' && tunel.error}
+            <div class="detalle-tunel">
+              <span class="nota-error">{tunel.error}</span>
+              {#if puedeVincular}<Boton tam="s" variante="fantasma" icono={RotateCw} cargando={reiniciando} onclick={nuevaDireccion}>Reintentar ya</Boton>{/if}
+            </div>
+          {:else if tunel.activo && hostTunel}
+            <div class="detalle-tunel fila">
+              <button class="direccion-tunel mono" onclick={() => copiar(tunel.url ?? '')} title="Copiar">{hostTunel}<Copy size={12} /></button>
+              {#if puedeVincular}
+                <button class="mini" onclick={nuevaDireccion} disabled={reiniciando} title="Pedir una dirección nueva" aria-label="Pedir una dirección nueva">
+                  <RotateCw size={14} class={reiniciando ? 'gira' : ''} />
+                </button>
+              {/if}
+            </div>
+          {:else if tunel.fase === 'apagado' && !tunelEncendido && puedeVincular}
+            <div class="detalle-tunel">
+              <span class="terciario diminuto">Solo funciona en tu WiFi. Enciéndelo para entrar con datos móviles o desde otra red.</span>
+              <Boton tam="s" variante="fantasma" icono={Power} onclick={encenderTunel}>Encender</Boton>
+            </div>
+          {/if}
         {/if}
       </div>
       {#if puedeVincular}
         <div class="vincular">
           <Boton variante="primario" icono={QrCode} onclick={() => vincular('movil')}>Vincular un móvil</Boton>
-          <Boton icono={Laptop} onclick={() => vincular('navegador')}>Vincular un navegador</Boton>
+          {#if esMovil}
+            <Boton icono={ScanQrCode} onclick={() => (hojaAbrir = true)}>Abrir en otro ordenador</Boton>
+          {:else}
+            <Boton icono={Laptop} onclick={() => vincular('navegador')}>Vincular un navegador</Boton>
+          {/if}
         </div>
       {/if}
     {/if}
@@ -202,7 +264,7 @@
                 <strong>{d.nombre}{#if d.id === yo}<span class="yo">Este</span>{/if}</strong>
               {/if}
               <span class="terciario diminuto">
-                {d.tipo === 'movil' ? 'Móvil' : 'Navegador'}{d.modelo && d.tipo === 'movil' ? ` · ${d.modelo}` : ''} · usado {haceCuanto(d.ultimo_uso)}
+                {d.tipo === 'movil' ? 'Móvil' : d.temporal ? 'Navegador · solo esta sesión' : 'Navegador'}{d.modelo && d.tipo === 'movil' ? ` · ${d.modelo}` : ''} · usado {haceCuanto(d.ultimo_uso)}
               </span>
             </div>
             <div class="botones">
@@ -216,7 +278,27 @@
       <p class="terciario pequeno">Aún no has vinculado ninguno.{remoto ? '' : ' Enciende el acceso desde el móvil para empezar.'}</p>
     {/if}
   </Tarjeta>
+
+  {#if puedeVincular && remoto}
+    <Actividad />
+  {/if}
+
+  {#if tienda.esLocal && tienda.dispositivos.length}
+    <Tarjeta titulo="¿Has perdido el móvil?" subtitulo="Desvincula todos los dispositivos de golpe. Además cambia las claves y la dirección por Internet, así que el móvil perdido ya no podrá ni encontrar este PC.">
+      <Boton variante="peligro-suave" icono={ShieldX} onclick={() => (hojaTodos = true)}>Desvincular todos</Boton>
+    </Tarjeta>
+  {/if}
 </div>
+
+<AbrirEnOtro bind:abierta={hojaAbrir} />
+
+<Hoja bind:abierta={hojaTodos} titulo="¿Desvincular todos los dispositivos?" ancho={460}
+  subtitulo="Tendrás que volver a vincular tus móviles y navegadores escaneando el QR. Los que estén conectados ahora se desconectarán al momento.">
+  {#snippet pie()}
+    <Boton variante="fantasma" onclick={() => (hojaTodos = false)}>Cancelar</Boton>
+    <Boton variante="peligro" icono={ShieldX} cargando={quitandoTodos} onclick={quitarTodos}>Desvincular todos</Boton>
+  {/snippet}
+</Hoja>
 
 <Hoja bind:abierta={hoja} titulo={tipo === 'movil' ? 'Vincular un móvil' : 'Vincular un navegador'} ancho={480}
   alCerrar={() => (codigo = null)}>
@@ -231,6 +313,17 @@
       </div>
       {#if codigo}<p class="centro terciario pequeno">¿Sin cámara? Escribe el código: <span class="mono corto-mini">{codigo.corto}</span></p>{/if}
     {:else}
+      {#if tunel?.activo && lanzador}
+        <div class="recomendado">
+          <span class="etiqueta-rec">Lo más fácil</span>
+          <ol class="pasos secundario">
+            <li>En el otro ordenador abre <button class="enlace-lanzador mono" onclick={() => copiar(lanzador)} title="Copiar">{lanzador.replace(/^https?:\/\//, '').replace(/\/$/, '')}<Copy size={12} /></button></li>
+            <li>En tu móvil: PilotoPC › Dispositivos › <strong>Abrir en otro ordenador</strong>, y escanea el QR que sale.</li>
+          </ol>
+          <p class="terciario diminuto">Sirve desde cualquier red y la dirección del PC la encuentra solo. Guárdalo en marcadores.</p>
+        </div>
+        <p class="separador terciario diminuto"><span>o, sin móvil</span></p>
+      {/if}
       <ol class="pasos secundario">
         <li>En el otro ordenador abre {direcciones.length > 1 ? 'una de estas direcciones' : 'esta dirección'}:</li>
       </ol>
@@ -345,5 +438,39 @@
   .caduca .barra span { display: block; height: 100%; background: var(--degradado); transition: width 1s linear; }
   .centro { text-align: center; }
   .error { color: var(--error); font-size: 13.5px; }
+  .detalle-tunel { display: flex; flex-direction: column; gap: 8px; padding: 0 2px 8px 26px; }
+  .detalle-tunel.fila { flex-direction: row; align-items: center; }
+  .detalle-tunel :global(.boton) { align-self: flex-start; }
+  .progreso { display: block; height: 4px; border-radius: 99px; background: var(--superficie-3); overflow: hidden; }
+  .progreso span { display: block; height: 100%; background: var(--degradado); transition: width 0.4s; }
+  .nota-error { color: var(--error); font-size: 12.5px; }
+  .direccion-tunel {
+    display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 10px; border-radius: 9px; border: 1px solid var(--borde);
+    background: var(--fondo-2); color: var(--texto-2); font-size: 12px; overflow-wrap: anywhere; text-align: left;
+  }
+  .direccion-tunel:hover { color: var(--acento); border-color: rgba(34, 211, 238, 0.35); }
+  .direccion-tunel :global(svg) { flex: none; color: var(--texto-3); }
+  .mini {
+    flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; background: none;
+    color: var(--texto-3);
+  }
+  .mini:hover:not(:disabled) { background: var(--superficie-2); color: var(--texto); }
+  .mini :global(.gira) { animation: girar 0.9s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  .recomendado {
+    position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px 16px 14px; border-radius: 16px;
+    border: 1px solid rgba(34, 211, 238, 0.28); background: linear-gradient(180deg, rgba(34, 211, 238, 0.06), transparent);
+  }
+  .etiqueta-rec {
+    position: absolute; top: -9px; left: 14px; padding: 1px 9px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    background: var(--degradado); color: #071318;
+  }
+  .enlace-lanzador {
+    display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 7px; border: 1px solid var(--borde-2);
+    background: var(--fondo-2); color: var(--acento); font-size: 13px; vertical-align: baseline; overflow-wrap: anywhere; text-align: left;
+  }
+  .enlace-lanzador :global(svg) { flex: none; color: var(--texto-3); }
+  .separador { display: flex; align-items: center; gap: 10px; margin: 2px 0; }
+  .separador::before, .separador::after { content: ''; flex: 1; height: 1px; background: var(--borde); }
   @media (max-width: 560px) { .vincular :global(button) { flex: 1; } }
 </style>

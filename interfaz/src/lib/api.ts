@@ -9,6 +9,7 @@ export type TipoConexion = 'local' | 'dispositivo' | 'ninguno';
 interface PuenteAndroid {
   config?: () => string;
   olvidar?: () => void;
+  escanear?: (id: string) => void;
   [k: string]: unknown;
 }
 
@@ -20,13 +21,34 @@ declare global {
 
 const CLAVE_TOKEN = 'pilotopc.token';
 const CLAVE_LOCAL = 'pilotopc.local';
+const CLAVE_LANZADOR = 'pilotopc.lanzador';
 
 export const conexion = {
   base: '',
   token: '',
   tipo: 'ninguno' as TipoConexion,
   android: false,
+  /** Código de vinculación que trae el enlace (lanzador o «Vincular un navegador»): se canjea solo. */
+  codigoPendiente: '',
+  /** Se entró desde el lanzador web: al salir, volver a él. */
+  lanzador: '',
 };
+
+/** Lo que trae el «#» del enlace: «#acceso=LLAVE[&sesion=1][&lanzador=URL]» o «#vincular=CÓDIGO».
+ *  Va en el fragmento (nunca llega a ningún servidor) y se borra de la barra de direcciones al leerlo. */
+function leerFragmento(): { acceso?: string; sesion?: boolean; vincular?: string; lanzador?: string } | null {
+  const h = location.hash;
+  if (!/^#(acceso|vincular)=/.test(h)) return null;
+  const p = new URLSearchParams(h.slice(1));
+  history.replaceState(null, '', location.pathname + location.search + '#/');
+  const lanzador = p.get('lanzador') ?? '';
+  return {
+    acceso: p.get('acceso') || undefined,
+    sesion: p.get('sesion') === '1',
+    vincular: p.get('vincular') || undefined,
+    lanzador: /^https?:\/\//.test(lanzador) ? lanzador : undefined,
+  };
+}
 
 function leerAndroid(): { base: string; token: string } | null {
   try {
@@ -41,6 +63,23 @@ function leerAndroid(): { base: string; token: string } | null {
 }
 
 export function iniciarConexion() {
+  const frag = leerFragmento();
+  if (frag?.lanzador) {
+    conexion.lanzador = frag.lanzador;
+    try {
+      sessionStorage.setItem(CLAVE_LANZADOR, frag.lanzador);
+    } catch {
+      /* nada */
+    }
+  } else {
+    try {
+      conexion.lanzador = sessionStorage.getItem(CLAVE_LANZADOR) ?? '';
+    } catch {
+      /* nada */
+    }
+  }
+  if (frag?.acceso) guardarToken(frag.acceso, !frag.sesion);
+  if (frag?.vincular) conexion.codigoPendiente = frag.vincular;
   const url = new URL(location.href);
   const local = url.searchParams.get('local');
   if (local) {
@@ -73,7 +112,7 @@ export function iniciarConexion() {
   }
   let t: string | null = null;
   try {
-    t = localStorage.getItem(CLAVE_TOKEN);
+    t = sessionStorage.getItem(CLAVE_TOKEN) || localStorage.getItem(CLAVE_TOKEN);
   } catch {
     /* nada */
   }
@@ -81,11 +120,18 @@ export function iniciarConexion() {
   conexion.tipo = t ? 'dispositivo' : 'ninguno';
 }
 
-export function guardarToken(token: string) {
+/** `recordar` = false: solo para esta pestaña (ordenador compartido). */
+export function guardarToken(token: string, recordar = true) {
   conexion.token = token;
   conexion.tipo = 'dispositivo';
   try {
-    localStorage.setItem(CLAVE_TOKEN, token);
+    if (recordar) {
+      localStorage.setItem(CLAVE_TOKEN, token);
+      sessionStorage.removeItem(CLAVE_TOKEN);
+    } else {
+      sessionStorage.setItem(CLAVE_TOKEN, token);
+      localStorage.removeItem(CLAVE_TOKEN);
+    }
   } catch {
     /* nada */
   }
@@ -96,6 +142,7 @@ export function olvidarToken() {
   conexion.tipo = 'ninguno';
   try {
     localStorage.removeItem(CLAVE_TOKEN);
+    sessionStorage.removeItem(CLAVE_TOKEN);
   } catch {
     /* nada */
   }

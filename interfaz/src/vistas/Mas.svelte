@@ -51,9 +51,7 @@
     <Boton variante="fantasma" onclick={() => (confirmar = false)}>Cancelar</Boton>
     <Boton variante="peligro" onclick={async () => {
       confirmar = false;
-      const id = tienda.quien?.id;
-      if (id) await tienda.hacer('DELETE', `/api/dispositivos/${id}`);
-      tienda.salirDeEsteDispositivo();
+      await tienda.salirDeEsteDispositivo();
     }}>Desvincular</Boton>
   {/snippet}
 </Hoja>

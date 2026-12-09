@@ -25,7 +25,16 @@ export interface Tarea {
 }
 export interface Dispositivo {
   id: string; tipo: 'movil' | 'navegador'; nombre: string; modelo: string; creado: number; ultimo_uso: number;
-  ultima_ip: string;
+  ultima_ip: string; temporal?: boolean;
+}
+export interface Tunel {
+  activo: boolean; url: string | null; estado: string; error?: string | null;
+  fase: 'apagado' | 'preparando' | 'descargando' | 'conectando' | 'disponible' | 'reconectando' | 'error';
+  progreso: number | null; desde: number; verificado: number | null; lanzador: string;
+}
+export interface EventoSeguridad {
+  ts: number; tipo: 'vinculado' | 'desvinculado' | 'bloqueo' | 'conexion' | 'remoto' | string; texto: string;
+  ip?: string; via?: 'tunel' | 'wifi' | 'local'; dispositivo?: string; por?: string;
 }
 export interface FinTarea {
   modo: Modo; instruccion: string; ok: boolean | null; resumen: string; detenido: boolean; segundos: number;
@@ -33,7 +42,7 @@ export interface FinTarea {
 }
 export interface Sistema {
   version: string; nombre: string; pc: string; puerto: number; remoto: boolean; lan: string[]; ips: string[];
-  tunel: { activo: boolean; url: string | null; estado: string; error?: string } | null;
+  tunel: Tunel | null;
   monitores: { n: number; ancho: number; alto: number }[]; python: string; so: string; es_windows: boolean;
   app_android: { versionCode: number; versionName: string } | null;
   actualizacion: Actualizacion | null;
@@ -70,6 +79,7 @@ class Tienda {
   dispositivos = $state<Dispositivo[]>([]);
   conexiones = $state(0);
   viendo = $state<string[]>([]);            // quién está viendo la pantalla de este PC ahora mismo
+  seguridad = $state<EventoSeguridad[] | null>(null);   // actividad reciente (se carga al abrir Dispositivos)
   actualizacion = $state<Actualizacion | null>(null);
   ultimoFin = $state<FinTarea | null>(null);
   avisos = $state<Aviso[]>([]);
@@ -155,12 +165,12 @@ class Tienda {
   }
 
   /** Navegador de otro PC: canjea el código (QR o «XXXX-XXXX») por una llave propia. */
-  async vincular(codigo: string, nombre: string): Promise<string | null> {
+  async vincular(codigo: string, nombre: string, recordar = true): Promise<string | null> {
     try {
       const r = await post<{ token: string; pc: { id: string; nombre: string } }>('/api/vincular', {
-        codigo: codigo.trim(), nombre: nombre.trim() || 'Navegador', modelo: navigator.userAgent.slice(0, 120),
+        codigo: codigo.trim(), nombre: nombre.trim() || 'Navegador', modelo: navigator.userAgent.slice(0, 120), recordar,
       });
-      guardarToken(r.token);
+      guardarToken(r.token, recordar);
       this.pc = r.pc;
       await this.comprobarSesion();
       return null;
@@ -195,11 +205,18 @@ class Tienda {
     }
   }
 
-  salirDeEsteDispositivo() {
+  /** Olvidar este dispositivo: se desvincula en el PC (si se puede) y se borra la llave aquí.
+   *  Si se entró desde el lanzador web, se vuelve a él para que también la olvide. */
+  async salirDeEsteDispositivo() {
     this.cerrarWs();
+    if (conexion.tipo === 'dispositivo') await post('/api/sesion/salir', {}).catch(() => {});
     olvidarToken();
     this.quien = null;
     this.fase = 'entrar';
+    if (conexion.lanzador && !conexion.android) {
+      const destino = conexion.lanzador.split('#')[0] + '#olvidar';
+      setTimeout(() => location.assign(destino), 250);
+    }
   }
 
   async cargarTodo() {
@@ -212,6 +229,7 @@ class Tienda {
   }
   async cargarTareas() { this.tareas = (await get<{ tareas: Tarea[] }>('/api/tareas')).tareas; }
   async cargarDispositivos() { this.dispositivos = (await get<{ dispositivos: Dispositivo[] }>('/api/dispositivos')).dispositivos; }
+  async cargarSeguridad() { this.seguridad = (await get<{ eventos: EventoSeguridad[] }>('/api/seguridad')).eventos; }
 
   // ------------------------------------------------------------ WebSocket ----
   private cerrarWs() {
@@ -327,6 +345,14 @@ class Tienda {
         break;
       case 'sistema':
         this.cargarSistema().catch(() => {});
+        break;
+      case 'tunel': {
+        const { t: _t, ...tun } = ev;
+        if (this.sistema) this.sistema.tunel = tun as Tunel;
+        break;
+      }
+      case 'seguridad':
+        if (this.seguridad) this.seguridad = [ev.evento as EventoSeguridad, ...this.seguridad].slice(0, 60);
         break;
       case 'tareas':
         this.cargarTareas().catch(() => {});

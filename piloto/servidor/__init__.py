@@ -22,12 +22,17 @@ from .. import VERSION
 from ..config import CARPETA_DATOS
 from .descubrir import Descubridor, ips_locales
 from .dispositivos import Dispositivos
+from .seguridad import Seguridad
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 APK = WEB.parent.parent / "movil" / "PilotoPC.apk"
 APK_VERSION = APK.with_name("version.json")
 ORIGEN_APP_ANDROID = "https://appassets.androidplatform.net"
 RUTAS_PUBLICAS = {"/api/hola", "/api/vincular"}
+# lo único que puede pedir el lanzador web (otro origen): presentarse, canjear el código y comprobar su llave
+RUTAS_LANZADOR = RUTAS_PUBLICAS | {"/api/sesion"}
+RUTAS_SIN_PIN = ("/api/sesion", "/api/sesion/pin", "/api/sesion/salir")
+LOCALES = ("127.0.0.1", "::1")
 CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
        "style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -83,6 +88,11 @@ class Servidor:
         self.arranque = secrets.token_hex(4)     # cambia en cada arranque: el móvil sabe que debe recargar
         self.pc = identidad()
         self.dispositivos = Dispositivos(CARPETA_DATOS / "dispositivos.json")
+        self.seguridad = Seguridad(CARPETA_DATOS / "seguridad.json")
+        self.dispositivos.al_cambiar_ip = self._al_cambiar_ip
+        self.seguridad.oyentes.append(lambda ev: self.emitir({"t": "seguridad", "evento": ev}))
+        from ..cita import Cita
+        self.cita = Cita(CARPETA_DATOS / "cita.json", servidor=lambda: self.cfg_remoto.get("ntfy"), log=nucleo.log)
         self.descubridor = Descubridor(self.presentacion)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.hilo: threading.Thread | None = None
@@ -98,6 +108,9 @@ class Servidor:
         self._error: Exception | None = None
         self._limites: dict[str, list[float]] = {}
         self._enganchar_nucleo()
+        from ..tunel import Tunel
+        self.tunel = Tunel(self)
+        self.extras["tunel"] = self.tunel
 
     # ---------------------------------------------------------------- propiedades ----
     @property
@@ -117,8 +130,26 @@ class Servidor:
             return []
         return [f"http://{ip}:{self.puerto}/" for ip in ips_locales()]
 
-    def presentacion(self) -> dict:
-        """Lo que puede saber cualquiera de la WiFi (sin vincular): que aquí hay un PilotoPC."""
+    def url_lanzador(self) -> str:
+        """Página fija (GitHub Pages) para entrar desde el navegador de otro ordenador."""
+        propia = str(self.cfg_remoto.get("lanzador") or "").strip()
+        if propia:
+            return propia if propia.endswith("/") else propia + "/"
+        repo = str(self.nucleo.cfg.get("actualizaciones", {}).get("repo") or "alejandrocastrobcn/PilotoPC")
+        dueno, _, nombre = repo.partition("/")
+        return f"https://{dueno.lower()}.github.io/{nombre}/"
+
+    def origen_lanzador(self) -> str:
+        from urllib.parse import urlsplit
+        u = urlsplit(self.url_lanzador())
+        return f"{u.scheme}://{u.netloc}"
+
+    def presentacion(self, via: str = "wifi") -> dict:
+        """Lo que puede saber cualquiera de la WiFi (sin vincular): que aquí hay un PilotoPC.
+        Por el túnel (Internet) se dice lo justo: ni el nombre del PC ni el puerto."""
+        if via == "tunel":
+            return {"app": "PilotoPC", "version": VERSION, "pc": self.pc["id"], "remoto": self.remoto_activo,
+                    "protocolo": 2}
         datos = {"app": "PilotoPC", "nombre": socket.gethostname(), "version": VERSION, "puerto": self.puerto,
                  "pc": self.pc["id"], "remoto": self.remoto_activo, "protocolo": 2}
         if APK.is_file():
@@ -163,6 +194,7 @@ class Servidor:
             raise self._error
         if not self.puerto:
             raise RuntimeError("El servidor de PilotoPC no arrancó a tiempo.")
+        self.tunel.aplicar()
         return self.puerto
 
     def _hilo(self):
@@ -285,6 +317,7 @@ class Servidor:
 
     def detener(self):
         self.descubridor.detener()
+        self.tunel.detener()
         pantalla = self.extras.get("pantalla")
         if pantalla:
             pantalla.detener()
@@ -331,10 +364,12 @@ class Servidor:
         if "activo" in r or "puerto" in r:
             self.reconfigurar()
             n.log("📱 Acceso desde otros dispositivos " + ("activado." if self.remoto_activo else "desactivado."))
+        if "activo" in r:
+            self.seguridad.anotar("remoto", "Acceso remoto " + ("encendido" if self.remoto_activo else "apagado"))
         if "tunel" in r or "activo" in r:
-            tunel = self.extras.get("tunel")
-            if tunel:
-                tunel.aplicar()
+            self.tunel.aplicar()
+        if "ntfy" in r and self.tunel.fase == "disponible":
+            threading.Thread(target=self.tunel._anunciar, kwargs={"forzar": True}, daemon=True).start()
         llm = cambiados.get("llm", {})
         if "motor_integrado" in llm and not llm["motor_integrado"]:
             from .. import motor
@@ -350,9 +385,22 @@ class Servidor:
     # ------------------------------------------------------------------- seguridad ----
     def ip_cliente(self, request: web.Request) -> str:
         remota = request.remote or ""
-        if remota in ("127.0.0.1", "::1") and request.headers.get("Cf-Connecting-Ip"):
-            return request.headers["Cf-Connecting-Ip"]   # viene por el túnel (cloudflared corre en este PC)
+        if remota in LOCALES and request.headers.get("Cf-Connecting-Ip"):
+            return request.headers["Cf-Connecting-Ip"][:64]   # viene por el túnel (cloudflared corre aquí)
         return remota
+
+    @staticmethod
+    def via(request: web.Request) -> str:
+        """«tunel» (Internet), «local» (este PC) o «wifi»."""
+        if (request.remote or "") in LOCALES:
+            return "tunel" if request.headers.get("Cf-Connecting-Ip") else "local"
+        return "wifi"
+
+    def _al_cambiar_ip(self, d: dict, anterior: str, nueva: str):
+        if not anterior or nueva in LOCALES:
+            return
+        self.seguridad.anotar("conexion", f"«{d['nombre']}» se conectó desde otra dirección", ip=nueva,
+                              dispositivo=d["id"])
 
     def quien(self, token: str | None, ip: str = "") -> dict | None:
         """¿De quién es este token? None si no vale."""
@@ -382,7 +430,8 @@ class Servidor:
     @web.middleware
     async def _mw_seguridad(self, request: web.Request, handler):
         origen = request.headers.get("Origin")
-        cors = origen == ORIGEN_APP_ANDROID
+        cors = origen == ORIGEN_APP_ANDROID or (
+            bool(origen) and origen == self.origen_lanzador() and request.path in RUTAS_LANZADOR)
         if request.method == "OPTIONS" and cors:
             resp = web.Response(status=204)
         else:
@@ -402,7 +451,7 @@ class Servidor:
         h.setdefault("Referrer-Policy", "no-referrer")
         h.setdefault("X-Frame-Options", "DENY")
         h.setdefault("Content-Security-Policy", CSP)
-        h.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+        h.setdefault("Permissions-Policy", "camera=(self), geolocation=(), microphone=(self)")   # cámara: leer QR
         if cors:
             h["Access-Control-Allow-Origin"] = origen
             h["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
@@ -417,12 +466,18 @@ class Servidor:
             return await handler(request)
         cab = request.headers.get("Authorization", "")
         token = cab[7:].strip() if cab.lower().startswith("bearer ") else None
-        q = self.quien(token, self.ip_cliente(request))
+        ip = self.ip_cliente(request)
+        if self.seguridad.bloqueada(ip):
+            return _json({"error": "Demasiados intentos fallidos desde aquí. Espera unos minutos.",
+                          "codigo": "bloqueado"}, 429)
+        q = self.quien(token, ip)
         if q is None:
             if token and not self.remoto_activo and token != self.token_local:
                 return _json({"error": "El acceso remoto está desactivado en el PC.", "codigo": "remoto_off"}, 403)
+            if token:
+                self.seguridad.fallo(ip, "llave no válida", self.via(request))
             return _json({"error": "No autorizado. Vuelve a vincular este dispositivo.", "codigo": "auth"}, 401)
-        if q["pin_pendiente"] and ruta not in ("/api/sesion", "/api/sesion/pin"):
+        if q["pin_pendiente"] and ruta not in RUTAS_SIN_PIN:
             return _json({"error": "Escribe el PIN de PilotoPC.", "codigo": "pin"}, 401)
         request["quien"] = q
         return await handler(request)
@@ -451,17 +506,31 @@ class Servidor:
         cache = "public, max-age=31536000, immutable" if "/assets/" in f"/{ruta}" else "no-cache"
         return web.FileResponse(archivo, headers={"Cache-Control": cache})
 
-    async def _ws_eventos(self, request: web.Request):
-        ws = web.WebSocketResponse(heartbeat=25, max_msg_size=1 << 20)
-        await ws.prepare(request)
+    async def autenticar_ws(self, request: web.Request, ws: web.WebSocketResponse) -> dict | None:
+        """Primer mensaje de cada WebSocket: {"t": "auth", "token": …}. Cierra con 4401 si no vale."""
         try:
             msg = await asyncio.wait_for(ws.receive(), 10)
             datos = json.loads(msg.data) if msg.type == WSMsgType.TEXT else {}
         except (asyncio.TimeoutError, ValueError, TypeError):
             datos = {}
-        q = self.quien(datos.get("token") if datos.get("t") == "auth" else None, self.ip_cliente(request))
+        if not isinstance(datos, dict):
+            datos = {}
+        ip = self.ip_cliente(request)
+        token = datos.get("token") if datos.get("t") == "auth" else None
+        token = token if isinstance(token, str) else None
+        q = None if self.seguridad.bloqueada(ip) else self.quien(token, ip)
         if q is None or q["pin_pendiente"]:
+            if q is None and token and self.remoto_activo:
+                self.seguridad.fallo(ip, "llave no válida", self.via(request))
             await ws.close(code=4401, message=b"no autorizado")
+            return None
+        return q
+
+    async def _ws_eventos(self, request: web.Request):
+        ws = web.WebSocketResponse(heartbeat=25, max_msg_size=1 << 20)
+        await ws.prepare(request)
+        q = await self.autenticar_ws(request, ws)
+        if q is None:
             return ws
         cliente = _Cliente(ws, q)
         n = self.nucleo

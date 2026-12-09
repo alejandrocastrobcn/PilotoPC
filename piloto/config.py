@@ -74,6 +74,8 @@ PREDETERMINADA = {
         "permitir_control": True,     # dejar usar ratón y teclado del PC desde el móvil
         "tunel": True,                # acceso desde cualquier red (túnel integrado)
         "aviso_en_pc": True,          # aviso discreto en el PC mientras alguien lo ve o lo controla
+        "ntfy": "https://ntfy.sh",    # «cita» cifrada: dónde publica el PC la dirección del túnel
+        "lanzador": "",               # página para entrar desde otro ordenador ("" = la de GitHub Pages)
     },
     "pantalla": {
         "calidad": "auto",            # auto | alta | media | baja

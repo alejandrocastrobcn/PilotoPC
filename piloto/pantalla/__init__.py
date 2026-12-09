@@ -24,16 +24,7 @@ ENTRADA = {"mover", "rel", "boton", "clic", "rueda", "tecla", "tecla_abajo", "te
 
 
 async def _autenticar(s, request, ws) -> dict | None:
-    try:
-        msg = await asyncio.wait_for(ws.receive(), 10)
-        datos = json.loads(msg.data) if msg.type == WSMsgType.TEXT else {}
-    except (asyncio.TimeoutError, ValueError, TypeError):
-        datos = {}
-    q = s.quien(datos.get("token") if datos.get("t") == "auth" else None, s.ip_cliente(request))
-    if q is None or q["pin_pendiente"]:
-        await ws.close(code=4401, message=b"no autorizado")
-        return None
-    return q
+    return await s.autenticar_ws(request, ws)
 
 
 class Pantalla:

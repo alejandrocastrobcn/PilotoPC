@@ -73,11 +73,13 @@ export const CAMPOS: Record<string, InfoCampo> = {
   'minecraft.max_pasos': { etiqueta: 'Pasos máximos' },
   // Remoto
   'remoto.activo': { etiqueta: 'Acceso desde el móvil', ayuda: 'Deja que tus dispositivos vinculados usen PilotoPC.' },
-  'remoto.tunel': { etiqueta: 'Desde cualquier red', ayuda: 'También fuera de casa (datos móviles, otra WiFi), con conexión cifrada.' },
+  'remoto.tunel': { etiqueta: 'Desde cualquier red', ayuda: 'También fuera de casa (datos móviles, otra WiFi), con conexión cifrada (https) por Cloudflare. Sin abrir puertos ni crear cuentas.' },
   'remoto.permitir_captura': { etiqueta: 'Ver la pantalla del PC' },
   'remoto.permitir_control': { etiqueta: 'Usar ratón y teclado del PC' },
   'remoto.aviso_en_pc': { etiqueta: 'Avisar en el PC', ayuda: 'Un aviso discreto mientras alguien lo ve o lo controla.' },
   'remoto.puerto': { etiqueta: 'Puerto', avanzado: true },
+  'remoto.ntfy': { etiqueta: 'Servidor de la cita', ayuda: 'Dónde deja el PC su dirección (cifrada) para que el móvil lo encuentre desde fuera. Por defecto, ntfy.sh.', avanzado: true },
+  'remoto.lanzador': { etiqueta: 'Lanzador para otro ordenador', ayuda: 'Página para entrar desde otro navegador. Vacío = la de PilotoPC en GitHub.', avanzado: true },
   // Pantalla remota
   'pantalla.calidad': { etiqueta: 'Calidad', opciones: { auto: 'Automática', alta: 'Alta', media: 'Media', baja: 'Baja' } },
   'pantalla.fps': { etiqueta: 'Fluidez máxima', sufijo: 'fps' },
@@ -126,7 +128,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     id: 'movil', titulo: 'Acceso remoto', icono: Smartphone, descripcion: 'Qué pueden hacer tus dispositivos.',
-    campos: ['remoto.activo', 'remoto.tunel', 'remoto.permitir_captura', 'remoto.permitir_control', 'remoto.aviso_en_pc', 'remoto.puerto'],
+    campos: ['remoto.activo', 'remoto.tunel', 'remoto.permitir_captura', 'remoto.permitir_control', 'remoto.aviso_en_pc', 'remoto.puerto', 'remoto.ntfy', 'remoto.lanzador'],
   },
   {
     id: 'general', titulo: 'General', icono: SlidersHorizontal, descripcion: 'Arranque, ventana y teclas.',

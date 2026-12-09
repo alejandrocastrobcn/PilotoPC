@@ -1,5 +1,6 @@
 // Navegación por «#/sección» (funciona igual en el PC, por la WiFi, por el túnel y en la app Android).
 function leer(): string {
+  if (/^#(acceso|vincular)=/.test(location.hash)) return 'inicio';   // enlace del lanzador (lo lee api.ts)
   return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio';
 }
 

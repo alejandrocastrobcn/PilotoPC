@@ -81,6 +81,19 @@ Navegador de otro PC
   fps, monitor}, `clave`, `pausa`, `ping` y entrada: `mover`, `rel`, `boton`, `clic`, `rueda`
   (dy > 0 = arriba, como Windows), `tecla` {tecla, mods}, `tecla_abajo`/`tecla_arriba`, `texto`.
   Cierres: 4401 sin sesión, 4403 sin permiso, 4409 cortado desde el PC, 4429 demasiadas sesiones.
+- Lanzador (otro ordenador, GitHub Pages `lanzador/`): QR `pilotopc://lanzador#base64url({"v":2,"t":tema,
+  "k":clave,"n":nombre del navegador,"s":ntfy})`. El móvil lo escanea y llama a `POST /api/lanzador {qr}`; el PC
+  publica en ese tema, cifrado con esa clave, `{"tipo":"acceso","pc","nombre","url":túnel,"codigo","cita"}`.
+  El lanzador canjea el código (`POST /api/vincular`, CORS solo para `/api/hola`, `/api/vincular` y
+  `/api/sesion` desde su origen) y entra con `https://túnel/#acceso=LLAVE[&sesion=1]&lanzador=URL`.
+  Con «Recordar», guarda {pc, cita, llave}: la próxima vez busca el PC por la cita y entra directo.
+- Túnel: `cloudflared tunnel --config motor/cloudflared.yml --no-autoupdate --metrics 127.0.0.1:N --url
+  http://127.0.0.1:puerto`; dirección por `/quicktunnel`, conexiones por `/ready`, Job Object en Windows.
+  Descarga comprobada (huella SHA-256 de GitHub + firma «Cloudflare, Inc.»). Por el túnel la IP real llega en
+  `Cf-Connecting-Ip`; `/api/hola` no dice nombre ni puerto.
+- Seguridad: 20 fallos (llave o código) en 10 min desde una IP → bloqueada 15 min (nunca este PC).
+  Actividad en `datos/seguridad.json` (`GET /api/seguridad`). «Desvincular todos» renueva también la cita
+  y la dirección del túnel. Navegadores sin «Recordar» = temporales (caducan a las 12 h sin uso).
 - `/ws/sonido`: tras auth el cliente pide `{"formato":"opus"|"pcm"}`; tramas `0x05`+Opus (48 kHz estéreo)
   o `0x06`+PCM s16 (24 kHz mono). 4403 si el sonido está desactivado en Ajustes.
 
@@ -92,8 +105,8 @@ Navegador de otro PC
       tareas, ajustes, modelo, 🩺, dispositivos) — escritorio y móvil
 - [x] F3 Pantalla remota: captura, codificadores, WebCodecs, entrada, gestos, teclado, multi-monitor,
       calidad adaptativa, sonido
-- [ ] F4 Acceso desde cualquier red: cloudflared, cita ntfy, vinculación QR, huella, dispositivos,
-      seguridad (límites, registro), lanzador para otro PC
+- [x] F4 Acceso desde cualquier red: cloudflared, cita ntfy, vinculación QR, dispositivos,
+      seguridad (límites, registro), lanzador para otro PC (la huella va con la APK, F6)
 - [ ] F5 Extras: avisos, voz, archivos, portapapeles, botones rápidos, programador, macros
 - [ ] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos
 - [ ] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
@@ -101,6 +114,7 @@ Navegador de otro PC
 ## Cómo se prueba (sin el PC del usuario)
 - Interfaz: Playwright (Chromium) a tamaño PC y móvil, capturas revisadas.
 - Vídeo: el Chromium de Playwright sí decodifica H.264 con WebCodecs → se prueba H.264, VP8 y JPEG.
-- ntfy / túnel: imitaciones locales fieles (aquí no hay salida a ntfy.sh ni a Cloudflare).
+- ntfy / túnel: imitaciones locales fieles (aquí no hay salida a ntfy.sh ni a Cloudflare): ntfy con poll y SSE,
+  cloudflared con métricas y proxy HTTPS que añade Cf-Connecting-Ip. El QR del lanzador se lee con OpenCV.
 - Windows (dxcam, WASAPI, SendInput, pywebview, bandeja): código aislado con alternativas; lo que solo
   existe en Windows se prueba en su PC al final y lo cubre 🩺.

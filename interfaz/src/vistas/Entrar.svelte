@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Link, KeyRound, WifiOff, PowerOff, RefreshCw, LogOut, MonitorX, Delete } from '@lucide/svelte';
+  import { Link, KeyRound, WifiOff, PowerOff, RefreshCw, LogOut, MonitorX, Delete, ExternalLink } from '@lucide/svelte';
+  import { onMount } from 'svelte';
+  import Interruptor from '../lib/ui/Interruptor.svelte';
   import { tienda } from '../lib/tienda.svelte';
   import { conexion } from '../lib/api';
   import Logo from '../lib/Logo.svelte';
@@ -29,7 +31,10 @@
     return t;
   }
 
-  const inicial = new URLSearchParams(location.search).get('codigo') ?? '';
+  const inicial = conexion.codigoPendiente || (new URLSearchParams(location.search).get('codigo') ?? '');
+  let recordar = $state(true);
+  /** Si se entró desde el lanzador, volver a él (encuentra la dirección nueva del PC y vuelve a vincular). */
+  const lanzador = conexion.lanzador;
   let codigo = $state(inicial ? formatear(inicial) : '');
   let nombre = $state(nombrePorDefecto());
   let error = $state<string | null>(null);
@@ -48,9 +53,16 @@
     if (!listo || enviando) return;
     enviando = true;
     error = null;
-    error = await tienda.vincular(extraerCodigo(codigo), nombre);
+    error = await tienda.vincular(extraerCodigo(codigo), nombre, recordar);
     enviando = false;
   }
+  // enlace con el código dentro («#vincular=…»): se canjea solo
+  onMount(() => {
+    if (conexion.codigoPendiente && tienda.fase === 'entrar' && listo) {
+      conexion.codigoPendiente = '';
+      vincular();
+    }
+  });
 
   // ---- PIN ----
   let pin = $state('');
@@ -118,9 +130,19 @@
           oninput={(e) => { codigo = formatear(e.currentTarget.value); e.currentTarget.value = codigo; error = null; }}
         />
         <Campo etiqueta="Nombre de este dispositivo" bind:valor={nombre} marcador="Mi portátil" />
+        <div class="recordar">
+          <div>
+            <strong>Recordar este ordenador</strong>
+            <span class="terciario diminuto">Apágalo si es un ordenador compartido: la sesión se borra al cerrar la pestaña.</span>
+          </div>
+          <Interruptor activo={recordar} alCambiar={(v) => (recordar = v)} nombre="Recordar este ordenador" />
+        </div>
         {#if error}<p class="error-texto" role="alert">{error}</p>{/if}
         <Boton variante="primario" tam="l" tipo="submit" ancho cargando={enviando} deshabilitado={!listo}>Vincular</Boton>
         <p class="terciario diminuto centro">El código sirve una sola vez y caduca a los 5 minutos.</p>
+        {#if lanzador}
+          <a class="enlace centrado" href={lanzador}><ExternalLink size={14} /> Volver al lanzador y escanear con el móvil</a>
+        {/if}
       </form>
 
     {:else if tienda.fase === 'pin'}
@@ -164,6 +186,9 @@
           <p class="secundario">¿Está encendido y con PilotoPC abierto? Sigo intentándolo yo solo.</p>
         </div>
         <Boton icono={RefreshCw} cargando={reintentando} onclick={reintentar}>Volver a probar</Boton>
+        {#if lanzador}
+          <a class="enlace" href={lanzador}><ExternalLink size={14} /> Buscar mi PC desde el lanzador</a>
+        {/if}
         {#if conexion.tipo === 'dispositivo' && !conexion.android}
           <button class="enlace" onclick={() => tienda.salirDeEsteDispositivo()}><LogOut size={14} /> Vincular con otro PC</button>
         {/if}
@@ -238,5 +263,12 @@
     padding: 6px 10px; border-radius: 8px;
   }
   .enlace:hover { color: var(--texto); background: var(--superficie-2); }
+  .enlace.centrado { align-self: center; text-decoration: none; }
+  .recordar {
+    display: flex; align-items: center; gap: 14px; justify-content: space-between; padding: 12px 14px;
+    border-radius: var(--radio); background: var(--superficie-2); border: 1px solid var(--borde);
+  }
+  .recordar div { display: flex; flex-direction: column; gap: 3px; }
+  .recordar strong { font-size: 14px; font-weight: 560; }
   @media (max-width: 400px) { .teclado { grid-template-columns: repeat(3, 64px); } .teclado button { width: 64px; height: 64px; } }
 </style>

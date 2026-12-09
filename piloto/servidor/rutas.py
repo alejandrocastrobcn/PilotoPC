@@ -54,7 +54,8 @@ def _origen(request) -> str:
 
 # ------------------------------------------------------------------------------- básicas ----
 async def hola(request):
-    return _json(_srv(request).presentacion())
+    s = _srv(request)
+    return _json(s.presentacion(s.via(request)))
 
 
 async def sesion(request):
@@ -78,6 +79,20 @@ async def sesion_pin(request):
     if ok:
         return _json({"ok": True})
     return _json({"ok": False, "error": motivo, "codigo": "pin"}, 401)
+
+
+async def sesion_salir(request):
+    """«Olvidar este navegador/móvil»: además de borrar la llave allí, se desvincula aquí (no queda colgada)."""
+    s = _srv(request)
+    q = request["quien"]
+    if q["tipo"] == "local":
+        return _json({"ok": True})
+    d = s.dispositivos.buscar(q["id"])
+    if d and s.dispositivos.revocar(q["id"]):
+        s.seguridad.anotar("desvinculado", f"«{d['nombre']}» cerró su sesión", dispositivo=q["id"],
+                           ip=s.ip_cliente(request), via=s.via(request))
+        s.nucleo.log(f"🔐 «{d['nombre']}» cerró su sesión y se desvinculó.")
+    return _json({"ok": True})
 
 
 async def estado(request):
@@ -391,11 +406,89 @@ async def dispositivos_lista(request):
 async def dispositivos_borrar(request):
     s = _srv(request)
     id_ = request.match_info["id"]
-    if not s.dispositivos.revocar(id_):
+    q = request["quien"]
+    if q["tipo"] == "navegador" and q["id"] != id_:
+        return _error("Desde un navegador solo puedes desvincular ese mismo navegador.", 403)
+    d = s.dispositivos.buscar(id_)
+    if not d or not s.dispositivos.revocar(id_):
         return _error("No existe ese dispositivo.", 404)
-    s.nucleo.log("🔐 Dispositivo desvinculado.")
+    s.nucleo.log(f"🔐 Dispositivo desvinculado: «{d['nombre']}».")
+    s.seguridad.anotar("desvinculado", f"«{d['nombre']}» desvinculado" + (" (él mismo)" if q["id"] == id_ else ""),
+                       dispositivo=id_, por=q.get("nombre"))
     await _cerrar_conexiones_de(s, id_)
     return _json({"ok": True, "dispositivos": s.dispositivos.lista()})
+
+
+async def dispositivos_borrar_todos(request):
+    """Plan «he perdido el móvil»: fuera todos, claves de la cita nuevas y dirección del túnel nueva."""
+    s = _srv(request)
+    if not _es_local(request):
+        return _error("Solo se puede hacer desde la ventana del PC.", 403)
+    ids = [d["id"] for d in s.dispositivos.lista()]
+    n = s.dispositivos.revocar_todos()
+    s.cita.rotar()
+    s.tunel.reiniciar()
+    for id_ in ids:
+        await _cerrar_conexiones_de(s, id_)
+    s.nucleo.log(f"🔐 Todos los dispositivos desvinculados ({n}); claves y dirección del túnel renovadas.", "aviso")
+    s.seguridad.anotar("desvinculado", f"Todos los dispositivos desvinculados ({n}) y claves renovadas")
+    return _json({"ok": True, "n": n, "dispositivos": []})
+
+
+async def seguridad(request):
+    s = _srv(request)
+    if request["quien"]["tipo"] == "navegador":
+        return _error("Solo desde el PC o desde un móvil vinculado.", 403)
+    return _json({"eventos": s.seguridad.lista()})
+
+
+async def tunel_reiniciar(request):
+    s = _srv(request)
+    if request["quien"]["tipo"] == "navegador":
+        return _error("Solo desde el PC o desde un móvil vinculado.", 403)
+    if not s.remoto_activo:
+        return _error("Activa primero «Acceso desde el móvil».", 409, codigo="remoto_off")
+    if not s.nucleo.cfg["remoto"].get("tunel", True):
+        return _error("Activa «Desde cualquier red» en Ajustes.", 409, codigo="tunel_off")
+    if s.via(request) == "tunel":
+        return _error("Estás entrando por el propio túnel: si lo reinicio te quedarías sin conexión.", 409)
+    s.tunel.reiniciar()
+    s.nucleo.log("🌍 Pidiendo una dirección nueva para el túnel…")
+    return _json({"ok": True, "tunel": s.tunel.estado()})
+
+
+async def lanzador(request):
+    """El móvil ha escaneado el QR del lanzador (navegador de otro ordenador): el PC le manda, cifrado y por
+    la cita, la dirección del túnel y un código de un solo uso. Como en WhatsApp Web."""
+    from .. import cita as mod_cita
+    s = _srv(request)
+    q = request["quien"]
+    if q["tipo"] == "navegador":
+        return _error("Desde un navegador no se pueden abrir otros.", 403)
+    if not s.remoto_activo:
+        return _error("Activa primero «Acceso desde el móvil».", 409, codigo="remoto_off")
+    d = await _cuerpo(request)
+    datos = mod_cita.leer_qr_lanzador(str(d.get("qr", "")))
+    if not datos:
+        return _error("Ese QR no es de PilotoPC. Abre el lanzador en el otro ordenador y escanea el suyo.", 400,
+                      codigo="qr")
+    if datos["s"] != s.cita.servidor:
+        return _error("El lanzador usa otro servidor de avisos que este PC.", 400, codigo="qr")
+    if s.tunel.fase != "disponible" or not s.tunel.url:
+        return _error("El acceso desde cualquier red aún no está listo en el PC. Espera unos segundos.", 409,
+                      codigo="tunel")
+    if not s.limite(f"lanzador:{q['id']}", 6, 60):
+        return _error("Demasiados intentos. Espera un minuto.", 429)
+    c = s.dispositivos.nuevo_codigo("navegador", minutos=5, nombre_sugerido=datos["n"])
+    mensaje = {"v": 2, "tipo": "acceso", "pc": s.pc["id"], "nombre": socket.gethostname(), "url": s.tunel.url,
+               "codigo": c["codigo"], "cita": s.cita.datos_qr(), "ts": round(time.time())}
+    try:
+        await s.en_hilo(mod_cita.publicar, datos["s"], datos["t"],
+                        mod_cita.cifrar(datos["k"], datos["t"], mensaje))
+    except Exception as e:  # noqa: BLE001
+        return _error(f"No pude avisar al otro ordenador ({str(e)[:120]}).", 502)
+    s.nucleo.log(f"💻 «{q['nombre']}» abre PilotoPC en otro ordenador ({datos['n']}).")
+    return _json({"ok": True, "nombre": datos["n"]})
 
 
 async def _cerrar_conexiones_de(s, id_: str):
@@ -447,15 +540,22 @@ async def vincular(request):
     """Público: canjea un código de vinculación por un token propio del dispositivo."""
     s = _srv(request)
     ip = s.ip_cliente(request)
-    if not s.limite(f"vincular:{ip}", 10, 60):
+    if s.seguridad.bloqueada(ip):
+        return _error("Demasiados intentos fallidos desde aquí. Espera unos minutos.", 429, codigo="bloqueado")
+    if not s.limite(f"vincular:{ip}", 10, 60) or not s.limite("vincular:*", 60, 60):
         return _error("Demasiados intentos. Espera un minuto.", 429)
     if not s.remoto_activo:
         return _error("El acceso remoto está desactivado en el PC.", 403, codigo="remoto_off")
     d = await _cuerpo(request)
-    r = s.dispositivos.canjear(str(d.get("codigo", "")), str(d.get("nombre", "")), ip, str(d.get("modelo", "")))
+    r = s.dispositivos.canjear(str(d.get("codigo", "")), str(d.get("nombre", "")), ip, str(d.get("modelo", "")),
+                               temporal=d.get("recordar") is False)
     if not r:
+        s.seguridad.fallo(ip, "código de vinculación malo", s.via(request))
         return _error("Código caducado o no válido. Genera uno nuevo en el PC.", 401, codigo="codigo")
     disp, token = r
+    s.seguridad.acierto(ip)
+    s.seguridad.anotar("vinculado", f"«{disp['nombre']}» vinculado ({'móvil' if disp['tipo'] == 'movil' else 'navegador'})",
+                       ip=ip, via=s.via(request), dispositivo=disp["id"])
     s.nucleo.log(f"🔐 Nuevo dispositivo vinculado: «{disp['nombre']}» ({'móvil' if disp['tipo'] == 'movil' else 'navegador'}).",
                  "resultado")
     s.nucleo.emitir({"t": "aviso", "nivel": "ok", "titulo": "Dispositivo vinculado", "texto": disp["nombre"]})
@@ -489,8 +589,12 @@ def registrar(app: web.Application):
     r = app.router
     r.add_get("/api/hola", hola)
     r.add_post("/api/vincular", vincular)
+    r.add_get("/api/seguridad", seguridad)
+    r.add_post("/api/tunel/reiniciar", tunel_reiniciar)
+    r.add_post("/api/lanzador", lanzador)
     r.add_get("/api/sesion", sesion)
     r.add_post("/api/sesion/pin", sesion_pin)
+    r.add_post("/api/sesion/salir", sesion_salir)
     r.add_get("/api/estado", estado)
     r.add_get("/api/registro", registro)
     r.add_get("/api/sistema", sistema)
@@ -521,3 +625,4 @@ def registrar(app: web.Application):
     r.add_delete("/api/dispositivos/{id}", dispositivos_borrar)
     r.add_patch("/api/dispositivos/{id}", dispositivos_renombrar)
     r.add_post("/api/dispositivos/codigo", dispositivos_codigo)
+    r.add_post("/api/dispositivos/desvincular-todos", dispositivos_borrar_todos)

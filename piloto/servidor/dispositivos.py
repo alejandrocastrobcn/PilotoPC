@@ -17,6 +17,7 @@ from pathlib import Path
 
 TIPOS = ("movil", "navegador")
 SESION_PIN_HORAS = 12
+TEMPORAL_HORAS = 12          # navegadores que no pidieron «recordar»: caducan tras 12 h sin usarse
 ALFABETO_CORTO = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"   # sin 0/O, 1/I/L: se dicta y se escribe sin dudas
 
 
@@ -39,6 +40,7 @@ class Dispositivos:
         self._fallos_pin: dict[str, list[float]] = {}
         self._guardado = 0.0
         self.oyentes = []                             # funciones() cuando cambia la lista
+        self.al_cambiar_ip = None                     # f(dispositivo, ip_anterior, ip_nueva)
         self._cargar()
 
     # ------------------------------------------------------------------ disco ----
@@ -48,7 +50,13 @@ class Dispositivos:
             self._lista = [d for d in datos.get("dispositivos", []) if d.get("huella") and d.get("id")]
         except (OSError, ValueError):
             self._lista = []
+        ahora = time.time()
+        self._lista = [d for d in self._lista if not self._caducado(d, ahora)]
         self._por_huella = {d["huella"]: d for d in self._lista}
+
+    @staticmethod
+    def _caducado(d: dict, ahora: float) -> bool:
+        return bool(d.get("temporal")) and ahora - d.get("ultimo_uso", 0) > TEMPORAL_HORAS * 3600
 
     def _guardar(self):
         self.archivo.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +85,8 @@ class Dispositivos:
             return {"codigo": codigo, "corto": f"{corto[:4]}-{corto[4:]}", "caduca": ahora + minutos * 60,
                     "tipo": self._codigos[codigo]["tipo"]}
 
-    def canjear(self, codigo: str, nombre: str = "", ip: str = "", modelo: str = "") -> tuple[dict, str] | None:
+    def canjear(self, codigo: str, nombre: str = "", ip: str = "", modelo: str = "",
+                temporal: bool = False) -> tuple[dict, str] | None:
         """Cambia un código válido por un dispositivo nuevo. Devuelve (dispositivo, token) o None."""
         with self._lock:
             codigo = str(codigo or "")
@@ -95,6 +104,8 @@ class Dispositivos:
                  "nombre": (str(nombre).strip() or info.get("nombre") or
                             ("Móvil" if info["tipo"] == "movil" else "Navegador"))[:60],
                  "modelo": str(modelo)[:80], "creado": ahora, "ultimo_uso": ahora, "ultima_ip": ip}
+            if temporal and info["tipo"] == "navegador":
+                d["temporal"] = True
             self._lista.append(d)
             self._por_huella[d["huella"]] = d
             self._guardar()
@@ -109,11 +120,20 @@ class Dispositivos:
         if d is None:
             return None
         ahora = time.time()
-        if ahora - d.get("ultimo_uso", 0) > 60 or (ip and ip != d.get("ultima_ip")):
+        if self._caducado(d, ahora):
+            self.revocar(d["id"])
+            return None
+        anterior = d.get("ultima_ip", "")
+        if ahora - d.get("ultimo_uso", 0) > 60 or (ip and ip != anterior):
             with self._lock:
-                d["ultimo_uso"], d["ultima_ip"] = ahora, ip or d.get("ultima_ip", "")
-                if ahora - self._guardado > 30:
+                d["ultimo_uso"], d["ultima_ip"] = ahora, ip or anterior
+                if ahora - self._guardado > 30 or (ip and ip != anterior):
                     self._guardar()
+            if ip and ip != anterior and self.al_cambiar_ip:
+                try:
+                    self.al_cambiar_ip(d, anterior, ip)
+                except Exception:  # noqa: BLE001
+                    pass
         return d
 
     def necesita_pin(self, d: dict) -> bool:
@@ -142,7 +162,11 @@ class Dispositivos:
     # -------------------------------------------------------------- gestión ----
     @staticmethod
     def publico(d: dict) -> dict:
-        return {k: d.get(k) for k in ("id", "tipo", "nombre", "modelo", "creado", "ultimo_uso", "ultima_ip")}
+        return {k: d.get(k) for k in ("id", "tipo", "nombre", "modelo", "creado", "ultimo_uso", "ultima_ip",
+                                      "temporal")}
+
+    def buscar(self, id_: str) -> dict | None:
+        return next((x for x in self._lista if x["id"] == id_), None)
 
     def lista(self) -> list[dict]:
         with self._lock:
@@ -159,6 +183,15 @@ class Dispositivos:
             self._guardar()
         self._avisar()
         return True
+
+    def revocar_todos(self) -> int:
+        with self._lock:
+            n = len(self._lista)
+            self._lista, self._por_huella, self._pin_ok = [], {}, {}
+            self._guardar()
+        if n:
+            self._avisar()
+        return n
 
     def renombrar(self, id_: str, nombre: str) -> bool:
         with self._lock:

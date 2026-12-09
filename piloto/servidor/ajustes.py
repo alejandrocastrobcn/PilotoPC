@@ -7,7 +7,8 @@ from __future__ import annotations
 
 OCULTO = "••••••••"
 
-# tipo: "bool" | "texto" | "secreto" | ("opcion", [...]) | ("entero", min, max) | ("real", min, max)
+# tipo: "bool" | "texto" | "secreto" | "servidor" (https://…) | "servidor_o_vacio"
+#       | ("opcion", [...]) | ("entero", min, max) | ("real", min, max)
 AJUSTES: dict[str, dict] = {
     "llm": {
         "backend": ("opcion", ["ollama", "openai"]),
@@ -62,6 +63,8 @@ AJUSTES: dict[str, dict] = {
         "tunel": "bool",
         "aviso_en_pc": "bool",
         "puerto": ("entero", 1024, 65535),
+        "ntfy": "servidor",
+        "lanzador": "servidor_o_vacio",
     },
     "pantalla": {
         "calidad": ("opcion", ["auto", "alta", "media", "baja"]),
@@ -83,7 +86,7 @@ AJUSTES: dict[str, dict] = {
 }
 
 SOLO_LOCAL = {("actualizaciones", "repo"), ("actualizaciones", "rama"), ("remoto", "puerto"), ("llm", "url"),
-              ("llm", "backend")}
+              ("llm", "backend"), ("remoto", "ntfy"), ("remoto", "lanzador")}
 
 
 def leer(cfg: dict) -> dict:
@@ -115,6 +118,15 @@ def _convertir(tipo, v):
         if len(v) > 500:
             raise ValueError("demasiado largo")
         return v
+    if tipo in ("servidor", "servidor_o_vacio"):
+        from ..cita import servidor_valido
+        v = str(v or "").strip()
+        if not v and tipo == "servidor_o_vacio":
+            return ""
+        base = v.split("/", 3)
+        if not servidor_valido("/".join(base[:3])) or len(v) > 300 or any(c in v for c in " \"'<>"):
+            raise ValueError("debe ser una dirección https://…")
+        return v.rstrip("/") if tipo == "servidor" else v
     nombre = tipo[0]
     if nombre == "opcion":
         if v not in tipo[1]:
