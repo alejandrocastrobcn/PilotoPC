@@ -123,52 +123,64 @@ Elige **Controlar mi personaje (pantalla)**. La IA mira la pantalla y pulsa tecl
 lento y menos preciso que el bot, pero no necesita LAN ni mods. Pon Minecraft en **modo ventana**, pulsa Ejecutar y
 vuelve al juego en menos de 3 segundos. F12 lo para.
 
-## 6. Controlarlo desde el móvil
+## 6. Desde el móvil y desde otro ordenador (desde cualquier red)
 
-1. En la pestaña **📱 Móvil** activa *Permitir controlar PilotoPC desde el móvil*.
-   Si Windows pregunta, permite el acceso en **Redes privadas**.
-2. Escanea el **QR** con la cámara del móvil (el móvil debe estar en la **misma WiFi** que el PC). Entra directamente con
-   el PIN. Si lo abres a mano, escribe la dirección que aparece (por ejemplo `http://192.168.1.50:8765`) y el PIN.
-3. **Android: instala la app PilotoPC** (recomendado). Al final del panel pulsa **📲 Instalar la app**, abre el archivo
-   descargado y acepta (la primera vez Android te pedirá permitir instalar apps desde el navegador). También puedes
-   descargarla de https://github.com/alejandrocastrobcn/PilotoPC/raw/main/movil/PilotoPC.apk
-   - **Encuentra tu PC sola** en la WiFi (no hace falta escribir la IP) y lo recuerda; si el PC cambia de IP, lo
-     vuelve a encontrar.
-   - Si escaneas el QR con la cámara, puedes abrirlo directamente con la app.
-   - Cuando haya una versión nueva de la app, tu PC la descarga sola de GitHub y la app te avisa para instalarla.
-   - Pesa menos de 100 KB y solo pide permiso de Internet.
-4. **iPhone** (o si prefieres no instalar nada): en el navegador, **Compartir / menú ⋮ → Añadir a pantalla de inicio**.
+### Activarlo (una vez)
 
-PilotoPC **se abre solo (minimizado) al encender el PC**, así el móvil siempre puede conectar. Si no lo quieres, quita
-la casilla *Abrir PilotoPC al encender el PC* en la pestaña Móvil. Si abres el icono estando ya abierto, no se abre
-otra copia: sale al frente la ventana que ya tenías.
+En PilotoPC abre **Dispositivos** y enciende **Acceso desde el móvil** (también está en el icono junto al reloj). Si
+Windows pregunta, permite el acceso en **Redes privadas**. PilotoPC abre solo un **túnel seguro** escondido (no hace
+falta cuenta, ni abrir puertos en el router, ni Tailscale): así el móvil entra **en casa por la WiFi y fuera de casa
+con datos o cualquier otra WiFi**, sin que tengas que hacer nada.
 
-Desde el móvil puedes enviar órdenes en cualquier modo, lanzar tareas guardadas, ver el registro en directo, **ver la
-pantalla del PC** y **detenerlo**.
+### App de Android (recomendada)
 
-**Seguridad:** solo funciona mientras el interruptor esté activado. Pide PIN (6 cifras; tras 5 fallos se bloquea un
-minuto) y puedes cambiarlo con *Cambiar PIN*. No abras el puerto en el router.
+1. **Instálala**: en el móvil, con la misma WiFi que el PC, abre en Chrome la dirección que ves en Dispositivos (por
+   ejemplo `http://192.168.1.50:8765`) y pulsa **¿Es tu móvil? Usa la app PilotoPC**. También está en
+   https://github.com/alejandrocastrobcn/PilotoPC/raw/main/movil/PilotoPC.apk. La primera vez Android te pedirá
+   permitir instalar apps desde el navegador.
+2. **Vincúlala**: en el PC, Dispositivos › **Vincular un móvil** enseña un QR. Ábrelo con la app (botón *Escanear*).
+   Sin cámara: la app busca tu PC en la WiFi y escribes el código corto que sale debajo del QR.
+3. Listo. Al abrir la app te pide la **huella** (o el PIN del móvil) y entra en tu PC sola, esté donde esté.
 
-**Fuera de casa (datos móviles):** instala **Tailscale** (gratis) en el PC y en el móvil con la misma cuenta. Después
-abre `http://NOMBRE-DE-TU-PC:8765` desde el móvil (o la IP 100.x.x.x que te da Tailscale). Es una red privada
-cifrada: no hace falta abrir puertos. Con `tailscale serve` tendrás además HTTPS y el panel se podrá instalar como app
-completa.
+Qué puedes hacer desde la app:
 
-### API (la usan el panel y la app de Android)
+- Dar órdenes a la IA (también **por voz**), lanzar tareas, ver el registro en directo y **detenerla**.
+- **Pantalla remota**: ves el PC en vídeo fluido y lo manejas. Toca = clic; mantén = clic derecho; arrastra = mover;
+  dos dedos = rueda; pellizca = zoom. **Teclado del móvil** para escribir en el PC y una **barra de teclas
+  especiales** (Ctrl, Alt, Win, Tab, Esc, flechas, F1–F12…). Con varios monitores eliges cuál. Puedes oír el
+  **sonido del PC** en el móvil.
+- **Archivos**: explora las carpetas del PC, descarga y sube (las subidas grandes se reanudan si se corta). Desde
+  cualquier app del móvil: *Compartir › Enviar a mi PC*. Y desde el PC: *Enviar al móvil*.
+- **Portapapeles compartido**: copia en uno y pega en el otro (texto e imágenes).
+- **Botones rápidos** (bloquear, apagar, volumen, multimedia, abrir programas, tus tareas y macros), **tareas
+  programadas** (cada día, cada semana, al encender…) y **macros** grabadas en el PC o desde la pantalla remota.
+- **Avisos** en el móvil aunque la app esté cerrada: tarea terminada o fallida, dispositivo nuevo, alguien viendo tu
+  pantalla… (cifrados de punta a punta; se eligen en Ajustes › Avisos y voz).
+- Varios PC: la app los recuerda y cambias de uno a otro.
 
-El panel usa una API sencilla que cualquier otra app puede reutilizar. Las llamadas con PIN llevan la
-cabecera `X-Pin: <PIN>` (o `?pin=` en la URL):
+**¿Tenías la app 1.x?** Cuando tu PC se actualice a la 2.0, la app vieja te dirá *Tu PC ya tiene PilotoPC 2.0*:
+pulsa **Descargar la app**, instálala encima y vincúlala con el QR (una vez).
 
-| Método y ruta | Para qué |
-|---|---|
-| `POST /api/login` `{"pin"}` | Comprobar el PIN |
-| `GET /api/hola` (sin PIN; también por UDP: envía `PILOTOPC?` al puerto 8766) | Nombre del PC, puerto, versión y versión de la app Android |
-| `GET /app.apk` (sin PIN) | Descarga la app de Android |
-| `GET /api/estado?desde=<id>` | ¿Está ocupado?, registro nuevo desde ese id, tareas guardadas, `version` y `arranque` (cambia si PilotoPC se reinicia) |
-| `POST /api/ejecutar` `{"modo","instruccion","repeticiones","intervalo","escuchar"}` | Lanzar una orden |
-| `POST /api/tarea` `{"nombre"}` | Lanzar una tarea guardada |
-| `POST /api/detener` | Parar |
-| `GET /api/captura` | Captura de la pantalla del PC (JPEG) |
+### Desde el navegador de otro ordenador
+
+1. En el otro ordenador abre **https://alejandrocastrobcn.github.io/PilotoPC/** (sale un QR).
+2. En tu móvil: PilotoPC › Dispositivos › **Abrir en otro ordenador** y escanea ese QR.
+3. El otro ordenador entra en tu PC (como WhatsApp Web) y te pide el **PIN** del PC (lo ves en Dispositivos). Si no
+   marcas *Recordar*, la sesión se borra al cerrar la pestaña.
+
+En la misma WiFi también vale abrir `http://IP-DEL-PC:8765` y usar Dispositivos › **Vincular un navegador**.
+iPhone no tiene app: puede entrar como «otro ordenador».
+
+### Seguridad
+
+- Solo entra lo que **tú vinculas** (QR o código de un solo uso, caduca a los 5 minutos). Cada dispositivo tiene su
+  propia llave: en Dispositivos ves cuáles hay, cuándo se conectaron, y puedes **desvincular** uno o todos.
+- La app guarda las llaves cifradas en el móvil y pide la huella al abrirla (y si la dejas un minuto en segundo plano).
+- Por Internet todo va cifrado (HTTPS). La dirección del túnel se publica cifrada; nadie puede leerla sin tu QR.
+- 20 intentos fallidos en 10 minutos desde un sitio → bloqueado 15 minutos. Lo ves en Dispositivos › Actividad.
+- En Ajustes › Acceso remoto decides qué se permite (ver la pantalla, controlar, archivos, portapapeles) y si el PC
+  avisa mientras alguien lo ve. Mientras **Acceso desde el móvil** esté apagado, no entra nadie.
+- No se puede ver ni manejar la ventana de «¿Permitir cambios?» de Windows (UAC) ni la pantalla de bloqueo.
 
 ## 7. Actualizaciones automáticas
 
