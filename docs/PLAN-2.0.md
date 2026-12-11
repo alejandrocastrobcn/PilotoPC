@@ -169,7 +169,13 @@ Navegador de otro PC
       reanudables, enviar al móvil), portapapeles, botones rápidos, programador, macros (PC y pantalla remota)
 - [x] F6 APK 2.0: lanzador, huella, QR, interfaz en assets seguros, puente, avisos, voz, archivos, compartir,
       actualizar (82 pruebas JVM/Robolectric contra un PilotoPC de prueba; lint limpio)
-- [ ] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
+- [x] F7 Pruebas de punta a punta, actualización 1.4.2 → 2.0 simulada, LEEME, 2.0.0, merge a main
+      - Actualización real con el código de la 1.4.2 (`pilotopc.py --actualizar`) contra un «GitHub» local con el zip
+        de la 2.0: copia, guarda lo viejo en `.copia_seguridad`, el `--finalizar` (ya código 2.0) instala librerías,
+        y la 2.0 arranca con la config, tareas, resultados y registros del usuario y avisa «actualizado de 1.4.2».
+      - App 1.x del móvil contra un PC 2.0 (su `Descubridor` compilado tal cual): lo encuentra por HTTP y UDP, ve la
+        app 20000 y ofrece «Descargar»; en su WebView la 2.0 le enseña «Tu PC ya tiene PilotoPC 2.0» con la descarga.
+      - Regresión: F1–F5 (375 comprobaciones) + JVM/Robolectric de Android (82).
 
 ## Cómo se prueba (sin el PC del usuario)
 - Interfaz: Playwright (Chromium) a tamaño PC y móvil, capturas revisadas.
