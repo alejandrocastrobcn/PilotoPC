@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText, Monitor, AppWindow } from '@lucide/svelte';
+  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText, Monitor, AppWindow, Swords } from '@lucide/svelte';
   import { llamarNativo } from '../lib/android';
   import { tienda } from '../lib/tienda.svelte';
   import { conexion } from '../lib/api';
@@ -20,6 +20,8 @@
   const rapidas = $derived([
     { titulo: 'Avisos', texto: tienda.sinLeer ? `${tienda.sinLeer} sin leer` : 'Lo que ha pasado en el PC', icono: Bell,
       accion: () => tienda.verAvisos(), globo: tienda.sinLeer },
+    { titulo: 'Minecraft', texto: tienda.jugador?.activo ? 'El bot está jugando' : 'El bot juega solo a Bedwars', icono: Swords,
+      accion: () => (location.hash = '#/minecraft'), globo: 0 },
     ...(!tienda.esLocal ? [
       { titulo: 'Portapapeles', texto: 'Copiar y pegar entre el móvil y el PC', icono: ClipboardList, accion: () => (tienda.hojaPortapapeles = true), globo: 0 },
       { titulo: 'Resultados', texto: 'Lo que han guardado las tareas', icono: ScrollText, accion: () => (location.hash = '#/resultados'), globo: 0 },

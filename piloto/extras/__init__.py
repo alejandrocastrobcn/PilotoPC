@@ -1,4 +1,5 @@
-"""Extras de PilotoPC 2.0: avisos, portapapeles, acciones y botones rápidos, archivos, macros y programador.
+"""Extras de PilotoPC 2.0: avisos, portapapeles, acciones y botones rápidos, archivos, macros, programador y el
+modo Jugador de Minecraft.
 
 Cada módulo se cuelga en `servidor.extras[nombre]`; aquí se crean, se enganchan entre sí (p. ej. «tarea
 terminada» → aviso al móvil) y se arrancan/paran con el servidor. Si uno falla al crearse, los demás siguen.
@@ -12,11 +13,12 @@ def crear(servidor):
     from .acciones import Acciones
     from .archivos import Archivos
     from .avisos import Avisos
+    from .jugador import Jugador
     from .macros import Macros
     from .portapapeles import Portapapeles
     from .programador import Programador
     log = servidor.nucleo.log
-    for clase in (Avisos, Portapapeles, Acciones, Archivos, Macros, Programador):
+    for clase in (Avisos, Portapapeles, Acciones, Archivos, Macros, Programador, Jugador):
         try:
             clase(servidor)
         except Exception as e:  # noqa: BLE001
@@ -38,7 +40,7 @@ def iniciar(servidor):
 
 
 def detener(servidor):
-    for nombre in ("programador", "portapapeles", "avisos", "macros"):
+    for nombre in ("jugador", "programador", "portapapeles", "avisos", "macros"):
         x = servidor.extras.get(nombre)
         if x:
             try:

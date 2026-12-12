@@ -519,6 +519,8 @@ async def programa_ahora(request):
 
 
 def registrar(app: web.Application):
+    from . import jugador
+    jugador.registrar(app)
     r = app.router
     r.add_get("/api/avisos", avisos_lista)
     r.add_delete("/api/avisos", avisos_vaciar)

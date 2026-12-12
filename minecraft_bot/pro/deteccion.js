@@ -128,7 +128,7 @@ class Detector {
   titulo (t, tipo) {
     if (!t) return
     const n = norm(t)
-    evento('titulo', { texto: t, tipo })
+    evento('titulo', { texto: t, clase: tipo })
     if (P.victoria.test(n) && !/defeat/.test(n)) this.terminar('victoria')
     else if (P.empate.test(n)) this.terminar('empate')
     else if (/game over|fin de la partida|perdiste|has perdido|defeat|you lost/.test(n)) this.terminar('derrota')

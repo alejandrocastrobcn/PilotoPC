@@ -108,8 +108,12 @@ interfaz/ (Svelte)     vista «Minecraft»: mando (servidor, juego, modalidad, e
 - [ ] **M5 IA y aprendizaje**: estratega, conversación, diario, estadísticas, adaptativo que aprende.
 - [ ] **M6 Interfaz**: vista Minecraft (mando, estado, 3D, mapa, chat, estadísticas, cuentas), móvil, avisos,
       programador, duración.
-- [ ] **M7 Final**: torneos bot contra bot en el campo de pruebas, regresión 2.0, LEEME, versión 2.1.0,
-      actualización simulada 2.0 → 2.1, publicar.
+      Adelantado en la **2.1.0 (versión de prueba, solo Bedwars)**: sección Minecraft en el PC y el móvil (servidor,
+      cuenta, Microsoft con código, estilo y puentes en vivo, pausa/parar, chat, lo que pasa, estadísticas y lo
+      aprendido por estilo), avisos al móvil, y el estilo adaptativo por muestreo de Thompson (`piloto/extras/jugador.py`).
+      Falta: vista 3D, mapa, programador y varias cuentas.
+- [ ] **M7 Final**: torneos bot contra bot en el campo de pruebas, regresión 2.0, LEEME, versión 2.2.0
+      (la 2.1.0 ya salió como prueba), actualización simulada 2.1 → 2.2, publicar.
 
 ## Cómo se prueba (sin el PC del usuario)
 

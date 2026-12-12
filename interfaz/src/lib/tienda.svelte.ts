@@ -61,7 +61,7 @@ export interface Actualizacion { buscando: boolean; ultima: number | null; nueva
 
 // ---- extras (2.0) ----
 export interface AvisoPC {
-  id: string; ts: number; tipo: 'tarea' | 'seguridad' | 'programada' | 'archivo' | 'pc'; titulo: string; texto: string;
+  id: string; ts: number; tipo: 'tarea' | 'seguridad' | 'programada' | 'archivo' | 'pc' | 'minecraft'; titulo: string; texto: string;
   nivel: 'info' | 'ok' | 'aviso' | 'error'; envio?: string;
 }
 export type Accion =
@@ -101,6 +101,24 @@ export interface EntradaPortapapeles {
   ancho?: number; alto?: number; url?: string; grande?: boolean; archivos?: ArchivoCopiado[]; origen?: string;
 }
 
+// ---- modo Jugador de Minecraft ----
+export type FaseJugador = 'apagado' | 'instalando' | 'arrancando' | 'conectando' | 'jugando' | 'parando' | 'error';
+export interface StatsJugador { partidas: number; victorias: number; derrotas: number; kills: number; finales: number; camas: number; muertes: number }
+export interface BotJugador {
+  conectado: boolean; accion: string | null; pausado: boolean; parar_tras_partida: boolean; partidas: number;
+  usuario: string | null; version: string | null; salud: number | null; comida: number | null; en_mano: string | null;
+  inventario: Record<string, number>; cerca: { nombre: string; distancia: number }[]; estilo: string | null;
+  tarea: string | null; cama_viva: boolean | null; equipo: string | null; fase_juego: string | null; juego: string | null;
+  segundos: number | null; vivos: number | null; stats: Partial<StatsJugador>;
+}
+export interface EstadoJugador {
+  fase: FaseJugador; error: string | null; activo: boolean; inicio: number | null; servidor: string;
+  codigo_ms: { url: string; codigo: string; hasta: number } | null; estilo_partida: string | null;
+  bot: BotJugador | null; stats: StatsJugador; estilos: Record<string, [number, number]>;
+  ultimas: { ts: number; resultado: string; estilo: string | null; duracion: number; kills: number; finales: number; camas: number; muertes: number }[];
+}
+export interface EventoJugador { id: number; t: number; tipo: string; texto?: string; [k: string]: any }
+
 export type Fase = 'cargando' | 'entrar' | 'pin' | 'lista' | 'sin_conexion' | 'remoto_off' | 'local_caducado';
 
 const MAX_LINEAS = 1500;
@@ -138,6 +156,8 @@ class Tienda {
   notificaciones = $state<AvisoPC[]>([]);
   vistoHasta = $state(leerNumero('pilotopc.avisos.visto'));
   centroAvisos = $state(false);
+  jugador = $state<EstadoJugador | null>(null);
+  jugadorEventos = $state.raw<EventoJugador[]>([]);
   botones = $state<BotonRapido[]>([]);
   catalogo = $state<AccionCatalogo[]>([]);
   macros = $state<Macro[]>([]);
@@ -311,6 +331,11 @@ class Tienda {
     const r = await get<{ macros: Macro[]; sonando: MacroSonando | null }>('/api/macros');
     this.macros = r.macros;
     this.macroSonando = r.sonando;
+  }
+  async cargarJugador() {
+    const { eventos, ...e } = await get<EstadoJugador & { eventos: EventoJugador[] }>('/api/jugador');
+    this.jugador = e;
+    this.jugadorEventos = eventos;
   }
   async cargarProgramas() { this.programas = (await get<{ programas: Programa[] }>('/api/programas')).programas; }
   async cargarEnvios() { this.envios = (await get<{ envios: Envio[] }>('/api/archivos/envios')).envios; }
@@ -529,6 +554,15 @@ class Tienda {
         break;
       case 'portapapeles':
         this.copiadoEnPC = ev.entrada as EntradaPortapapeles;
+        break;
+      case 'jugador': {
+        const { t: _t, ...j } = ev;
+        if (j.fase === 'arrancando' && this.jugador?.fase !== 'arrancando') this.jugadorEventos = [];   // bot nuevo: su lista empieza de cero
+        this.jugador = j as EstadoJugador;
+        break;
+      }
+      case 'jugador_evento':
+        this.jugadorEventos = [...this.jugadorEventos.slice(-199), ev.evento as EventoJugador];
         break;
       case 'pong':
         break;

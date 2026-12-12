@@ -56,6 +56,20 @@ AJUSTES: dict[str, dict] = {
         "reconectar": "bool",
         "max_pasos": ("entero", 1, 500),
     },
+    "jugador": {
+        "servidor": ("opcion", ["propio", "hypixel", "universocraft"]),
+        "host": "texto",
+        "puerto": ("entero", 1, 65535),
+        "version": "texto",
+        "usuario": "texto",
+        "auth": ("opcion", ["offline", "microsoft"]),
+        "modalidad": ("opcion", ["solo", "dobles", "trios", "cuartetos"]),
+        "estilo": ("opcion", ["adaptativo", "agresivo", "equilibrado", "defensivo"]),
+        "puente": ("opcion", ["auto", "god", "rapido", "seguro"]),
+        "partidas": ("entero", 0, 1000),
+        "dueno": "texto",
+        "party": "bool",
+    },
     "remoto": {
         "activo": "bool",
         "permitir_captura": "bool",
@@ -79,6 +93,7 @@ AJUSTES: dict[str, dict] = {
         "tareas": "bool",
         "seguridad": "bool",
         "programadas": "bool",
+        "minecraft": "bool",
         "encendido": "bool",
     },
     "portapapeles": {

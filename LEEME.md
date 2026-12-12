@@ -17,6 +17,14 @@ Tiene tres modos y un control remoto:
 | ⛏️ **Minecraft** | Un **bot entra en tu mundo** y obedece: recoge madera, craftea, te sigue, ataca, te da cosas… También puedes darle órdenes **escribiendo en el chat del juego** | Recibe el estado del juego (inventario, bloques, criaturas cerca) |
 | 📱 **Móvil y otro PC** | Desde la app de Android (o el navegador de otro ordenador), **desde cualquier red**: órdenes (también por voz), ver y manejar la pantalla, archivos, portapapeles, avisos… | App con huella, o el navegador |
 
+### Novedades de la 2.1 (versión de prueba)
+
+- **Modo Jugador de Minecraft**: el bot **juega solo a Bedwars**, partida tras partida, en tu servidor, en
+  Universocraft o en Hypixel. Tapa su cama, compra en la tienda, hace puentes (también **godbridge**), pelea, rompe
+  camas y va a por la victoria. Lo manejas desde la nueva sección **Minecraft** del PC o del móvil, con avisos en el
+  móvil cuando gana, pierde o le banean. Está afinado para la **1.8.8**. Es una versión de prueba: Skywars y las
+  partidas en equipo llegarán más adelante. Ver [Minecraft › Modo Jugador](#opción-c-modo-jugador-juega-solo-a-bedwars-versión-de-prueba).
+
 ### Novedades de la 2.0
 
 - **Una sola app**, con diseño nuevo (oscuro, limpio y rápido) en el PC y en el móvil.
@@ -141,6 +149,28 @@ darte objetos, guardar/sacar de cofres, dormir y hablar por el chat. La IA combi
 Elige **Controlar mi personaje (pantalla)**. La IA mira la pantalla y pulsa teclas y mueve el ratón como tú. Es más
 lento y menos preciso que el bot, pero no necesita LAN ni mods. Pon Minecraft en **modo ventana**, pulsa Ejecutar y
 vuelve al juego en menos de 3 segundos. F12 lo para.
+
+### Opción C: modo Jugador (juega solo a Bedwars) · versión de prueba
+
+En la sección **Minecraft** de PilotoPC (en el móvil, dentro de **Más**):
+
+1. Elige el **servidor**: *Mi servidor* (escribe la dirección y el puerto), *Universocraft* o *Hypixel*.
+2. Pon el **nombre del bot** y el tipo de **cuenta**: *No premium* o *Microsoft*. Hypixel solo deja entrar con cuenta
+   de Microsoft: la primera vez, PilotoPC te enseña un **código** (también te llega al móvil); abre
+   `microsoft.com/link`, entra con la cuenta **del bot** y escríbelo. Después ya no lo vuelve a pedir.
+3. Si quieres, escribe **tu nombre en el juego**: así le puedes dar órdenes por el chat («defiende», «ataca rojo»,
+   «ven», «agresivo»…) y meterlo en tu party (*Jugar contigo en party*).
+4. Elige **cuántas partidas** (0 = sin parar) y pulsa **Empezar a jugar**.
+
+Mientras juega ves lo que hace, su vida, su equipo y su inventario, y lo que va pasando. Puedes cambiar el **estilo**
+en plena partida: *Agresivo* (rush a las camas), *Equilibrado*, *Defensivo* o *Adaptativo*, que prueba los tres y
+**aprende cuál le hace ganar más** en cada servidor. También eliges cómo hace los **puentes** (godbridge, rápido o
+seguro). Con **Pausa** se queda en el lobby al acabar la partida; con **Parar al acabar la partida** termina la que
+está jugando; **Parar ya** lo saca del servidor al momento.
+
+> ⚠️ **Usa una cuenta aparte, nunca la tuya.** Hypixel, Universocraft y casi todos los servidores públicos prohíben
+> los bots y pueden banear la cuenta. El bot juega con límites de persona normal (alcance, clics por segundo,
+> velocidad al girar) y no usa trampas, pero sigue siendo un bot. Si le banean o le echan por bot, se para y te avisa.
 
 ## 6. Desde el móvil y desde otro ordenador (desde cualquier red)
 

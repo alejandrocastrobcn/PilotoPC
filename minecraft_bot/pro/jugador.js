@@ -70,7 +70,7 @@ function conectar () {
     const m = conexion.motivoExpulsion(r)
     estado.ultimaExpulsion = m
     log(`Me han echado del servidor (${m.tipo}): ${m.texto}`)
-    evento('expulsado', m)
+    evento('expulsado', { motivo: m.tipo, texto: m.texto })   // «tipo» ya es el del evento
     if (m.tipo === 'ban') estado.baneado = true
   })
   bot.on('error', (e) => { estado.ultimoError = e.message; log('Error de conexión:', e.message) })
@@ -351,6 +351,13 @@ const servidor = http.createServer(async (req, res) => {
     if (req.method === 'POST' && r === '/ajustes') {
       const b = await leerCuerpo(req)
       for (const k of ['juego', 'modalidad', 'insane', 'estilo', 'estilo_partida', 'puente', 'chat', 'dueno', 'party', 'partidas']) if (k in b) cfg[k] = b[k]
+      if (cfg.partidas && estado.partidasJugadas >= cfg.partidas) estado.pararTrasPartida = true
+      // en plena partida: el estilo y el puente nuevos valen ya
+      if (cerebro && cerebro.cambiarEstilo && ('estilo' in b || 'puente' in b)) {
+        const e = cfg.estilo === 'adaptativo' ? (cfg.estilo_partida || 'equilibrado') : cfg.estilo
+        if (e !== cerebro.estilo) cerebro.cambiarEstilo(e, 'cambiado desde PilotoPC')
+        else if (cerebro.mov) cerebro.mov.modoPuente = cerebro.modoPuente(e)
+      }
       log('Ajustes cambiados: ' + Object.keys(b).join(', '))
       return ok({ ok: true })
     }
@@ -363,6 +370,13 @@ const servidor = http.createServer(async (req, res) => {
   }
 })
 servidor.on('error', (e) => { log('No se pudo abrir el puente:', e.message); process.exit(2) })
+// si PilotoPC se cierra de golpe (sin pedirme salir), no me quedo jugando solo
+const padre = Number(process.env.PILOTO_PADRE || 0)
+if (padre) {
+  setInterval(() => {
+    try { process.kill(padre, 0) } catch (e) { if (e.code === 'ESRCH' && !estado.saliendo) salir('PilotoPC se ha cerrado') }
+  }, 5000).unref()
+}
 servidor.listen(Number(cfg.puerto_puente), '127.0.0.1', () => {
   log(`Puente del modo Jugador en http://127.0.0.1:${cfg.puerto_puente}`)
   conectar()

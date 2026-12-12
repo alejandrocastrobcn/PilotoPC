@@ -66,6 +66,21 @@ PREDETERMINADA = {
         "reconectar": True,
         "max_pasos": 40,
     },
+    "jugador": {                      # modo Jugador: el bot juega solo a Bedwars
+        "servidor": "propio",         # propio | hypixel | universocraft
+        "host": "localhost",          # solo para «propio»
+        "puerto": 25565,
+        "version": "auto",
+        "usuario": "PilotoBot",       # usa una cuenta aparte: en servidores públicos te la pueden banear
+        "auth": "offline",            # offline (no premium) | microsoft (premium; Hypixel siempre)
+        "modalidad": "solo",          # solo | dobles | trios | cuartetos
+        "estilo": "adaptativo",       # adaptativo (aprende cuál gana más) | agresivo | equilibrado | defensivo
+        "puente": "auto",             # auto (según el estilo) | god | rapido | seguro
+        "partidas": 0,                # 0 = sin parar
+        "dueno": "",                  # tu nombre en el juego: le puedes dar órdenes por el chat y meterlo en tu party
+        "party": False,               # esperar a que le invites a tu party en vez de entrar solo
+        "puerto_puente": 3002,
+    },
     "remoto": {
         "activo": False,              # permitir conectarse desde el móvil / otros dispositivos
         "puerto": 8765,
@@ -90,6 +105,7 @@ PREDETERMINADA = {
         "tareas": True,               # al terminar (o fallar) una tarea de la IA
         "seguridad": True,            # dispositivo nuevo, intentos bloqueados, alguien viendo la pantalla
         "programadas": True,          # una tarea programada que no se pudo hacer
+        "minecraft": True,            # el bot de Minecraft: victoria/derrota, ban, código de Microsoft, se ha parado
         "encendido": False,           # «tu PC está encendido» al arrancar PilotoPC
     },
     "portapapeles": {

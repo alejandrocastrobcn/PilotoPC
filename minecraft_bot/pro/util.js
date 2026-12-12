@@ -39,7 +39,7 @@ class Cancelado extends Error {
 const eventos = []
 let idEvento = 0
 function evento (tipo, datos = {}) {
-  const e = { id: ++idEvento, t: Date.now(), tipo, ...datos }
+  const e = { ...datos, id: ++idEvento, t: Date.now(), tipo }   // el tipo del evento manda sobre los datos
   eventos.push(e)
   if (eventos.length > 500) eventos.splice(0, eventos.length - 500)
   return e

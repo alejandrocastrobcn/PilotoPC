@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye, FolderOpen, Clapperboard, Circle } from '@lucide/svelte';
+  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye, FolderOpen, Clapperboard, Circle, Swords } from '@lucide/svelte';
   import { tienda } from './tienda.svelte';
   import { rutas } from './rutas.svelte';
   import Logo from './Logo.svelte';
@@ -16,6 +16,7 @@
     ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
     { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
     { id: 'archivos', etiqueta: 'Archivos', icono: FolderOpen },
+    { id: 'minecraft', etiqueta: 'Minecraft', icono: Swords },
     { id: 'resultados', etiqueta: 'Resultados', icono: ScrollText },
     { id: 'dispositivos', etiqueta: 'Dispositivos', icono: Smartphone },
     { id: 'ajustes', etiqueta: 'Ajustes', icono: Settings },
@@ -29,7 +30,7 @@
     ...(remoto ? [] : [{ id: 'resultados', etiqueta: 'Resultados', icono: ScrollText }]),
     { id: 'mas', etiqueta: 'Más', icono: Ellipsis },
   ]);
-  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico', ...(remoto ? ['resultados'] : [])].includes(rutas.seccion));
+  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico', 'minecraft', ...(remoto ? ['resultados'] : [])].includes(rutas.seccion));
   const macro = $derived(tienda.macroSonando);
   const grabandoPC = $derived(tienda.grabacion?.donde === 'pc' && (tienda.grabacion.estado === 'cuenta' || tienda.grabacion.estado === 'grabando') ? tienda.grabacion : null);
 

@@ -23,7 +23,7 @@ from ..config import CARPETA_DATOS
 MAX_HISTORIAL = 100
 TOPE_DIARIO = 150             # mensajes a ntfy al día (ntfy.sh admite ~250 por IP)
 SEPARACION = 4.0              # s mínimos entre dos publicaciones
-TIPOS = ("tarea", "seguridad", "programada", "archivo", "pc")
+TIPOS = ("tarea", "seguridad", "programada", "archivo", "pc", "minecraft")
 NIVELES = ("info", "ok", "aviso", "error")
 
 

@@ -87,6 +87,7 @@ export const CAMPOS: Record<string, InfoCampo> = {
   'avisos.tareas': { etiqueta: 'Cuando termina una tarea' },
   'avisos.seguridad': { etiqueta: 'Seguridad', ayuda: 'Un dispositivo nuevo, intentos de entrar o alguien mirando la pantalla.' },
   'avisos.programadas': { etiqueta: 'Si falla algo programado' },
+  'avisos.minecraft': { etiqueta: 'Bot de Minecraft', ayuda: 'Victorias, derrotas, si le banean o si necesita que inicies sesión.' },
   'avisos.encendido': { etiqueta: 'Cuando se enciende el PC' },
   // Archivos y portapapeles
   'archivos.carpeta_recibidos': { etiqueta: 'Dónde se guarda lo que subes', ayuda: 'Una carpeta completa del PC. Vacío = Descargas › PilotoPC.', marcador: 'Descargas › PilotoPC' },
@@ -148,7 +149,7 @@ export const SECCIONES: Seccion[] = [
   },
   {
     id: 'avisos', titulo: 'Avisos y voz', icono: Bell, descripcion: 'Qué te avisa en el móvil, y la voz.',
-    campos: ['avisos.activo', 'avisos.tareas', 'avisos.seguridad', 'avisos.programadas', 'avisos.encendido'],
+    campos: ['avisos.activo', 'avisos.tareas', 'avisos.seguridad', 'avisos.programadas', 'avisos.minecraft', 'avisos.encendido'],
   },
   {
     id: 'general', titulo: 'General', icono: SlidersHorizontal, descripcion: 'Arranque, ventana y teclas.',

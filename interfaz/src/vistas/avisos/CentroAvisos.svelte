@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    BellOff, ListTodo, ShieldAlert, CalendarClock, FileDown, Power, Download, ChevronRight, Trash, Send, BellRing, Settings,
+    BellOff, ListTodo, ShieldAlert, CalendarClock, FileDown, Power, Download, ChevronRight, Trash, Send, BellRing, Settings, Swords,
   } from '@lucide/svelte';
   import { tienda, type AvisoPC } from '../../lib/tienda.svelte';
   import { conexion } from '../../lib/api';
@@ -9,7 +9,7 @@
   import Boton from '../../lib/ui/Boton.svelte';
   import Vacio from '../../lib/ui/Vacio.svelte';
 
-  const ICONOS = { tarea: ListTodo, seguridad: ShieldAlert, programada: CalendarClock, archivo: FileDown, pc: Power };
+  const ICONOS = { tarea: ListTodo, seguridad: ShieldAlert, programada: CalendarClock, archivo: FileDown, pc: Power, minecraft: Swords };
 
   let permiso = $state(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
   const puedePedir = $derived(!tienda.esLocal && !conexion.android && typeof Notification !== 'undefined' && permiso === 'default');
@@ -92,6 +92,8 @@
                 <button class="accion" onclick={() => ir('#/inicio')}>Ver en Inicio <ChevronRight size={14} /></button>
               {:else if a.tipo === 'seguridad'}
                 <button class="accion" onclick={() => ir('#/dispositivos')}>Ver dispositivos <ChevronRight size={14} /></button>
+              {:else if a.tipo === 'minecraft'}
+                <button class="accion" onclick={() => ir('#/minecraft')}>Ver el bot <ChevronRight size={14} /></button>
               {:else if a.tipo === 'programada'}
                 <button class="accion" onclick={() => ir('#/tareas/programadas')}>Ver programadas <ChevronRight size={14} /></button>
               {/if}
