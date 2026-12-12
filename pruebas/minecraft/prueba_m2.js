@@ -1,7 +1,7 @@
 'use strict'
 // Necesita el campo de pruebas en marcha: pruebas/minecraft/montar.sh CARPETA 25580 en -Darena.min=2 -Darena.cuenta=5
 // Pruebas de M2 en el servidor de pruebas real: puentes, pilar, salvarse del vacío, duelo contra muñeco y bot contra bot.
-// Uso: node prueba_m2.js <puente|pilar|clutch|duelo|bots|todo> [veces]
+// Uso: node prueba_m2.js <puente|god|islas|godislas|pilar|clutch|duelo|bots|todo> [veces]
 const path = require('path')
 const BASE = path.join(__dirname, '..', '..', 'minecraft_bot')
 const mineflayer = require(path.join(BASE, 'node_modules/mineflayer'))
@@ -20,7 +20,17 @@ let R
 function crear (nombre) {
   return new Promise((resolve, reject) => {
     const b = mineflayer.createBot({ host: '127.0.0.1', port: PUERTO, username: nombre, version: '1.8.9', auth: 'offline' })
+    require(path.join(BASE, 'pro/mundo'))(b)
     b.loadPlugin(pathfinder)
+    let ultimo = Date.now()
+    b.on('physicsTick', () => { ultimo = Date.now() })
+    const vig = setInterval(() => {
+      if (!b.entity || Date.now() - ultimo < 2000) return
+      const p = b.entity.position
+      console.log(`DIAG ${nombre} física parada:`, JSON.stringify({ pos: p.toString(), col: !!b.world.getColumnAt(p), bloque: b.blockAt(p) && b.blockAt(p).name, vivo: b.isAlive, vida: b.health, modo: b.game.gameMode }))
+      ultimo = Date.now()
+    }, 1000)
+    b.once('end', () => clearInterval(vig))
     b.once('spawn', () => {
       const m = new Movements(b)
       m.allowParkour = false; m.canDig = false; m.allow1by1towers = false; m.scafoldingBlocks = []
@@ -55,18 +65,18 @@ async function vivo (nombre) {
 }
 
 // ----------------------------------------------------------------- puente ---
-async function pruebaPuente (veces) {
+async function pruebaPuente (veces, modos = ['seguro', 'rapido']) {
   const yo = await crear('Piloto')
   const otro = await crear('Rival')
   const res = []
   for (let i = 0; i < veces; i++) {
     const g = await partida([yo, otro])
-    const mov = new Movimiento(yo, { log: (...a) => console.log('  [mov]', ...a), rapido: i % 2 === 1 })
+    const mov = new Movimiento(yo, { log: (...a) => console.log('  [mov]', ...a), puente: modos[i % modos.length] })
     await R(`give Piloto wool ${64} 14`)
     await esperar(600)
     const destino = new Vec3(g.ox + 0.5, g.Y + 1, 0.5)
     const p0 = yo.entity.position.clone()
-    console.log(`Puente ${i + 1} (${mov.rapido ? 'rápido' : 'seguro'}): de ${p0.floored()} al centro ${destino.floored()}, ${Math.round(p0.distanceTo(destino))} bloques`)
+    console.log(`Puente ${i + 1} (${mov.modoPuente}): de ${p0.floored()} al centro ${destino.floored()}, ${Math.round(p0.distanceTo(destino))} bloques`)
     const t0 = Date.now()
     const r = await mov.llegar(destino, { rango: 2 })
     const s = (Date.now() - t0) / 1000
@@ -137,6 +147,38 @@ async function pruebaClutch (veces) {
   }
   console.log('  stats', JSON.stringify(mov.stats))
   mov.cerrar()
+  yo.quit(); otro.quit()
+  return res
+}
+
+// ----------------------------------------------------------------- islas (Bedwars) ---
+async function pruebaIslas (veces, modos = ['seguro', 'rapido']) {
+  const yo = await crear('Piloto')
+  const otro = await crear('Rival')
+  const res = []
+  for (let i = 0; i < veces; i++) {
+    await partida([yo, otro], 'bedwars_eight_one')
+    const mov = new Movimiento(yo, { log: (...a) => console.log('  [mov]', ...a), puente: modos[i % modos.length] })
+    await R('give Piloto wool 64 14')
+    await esperar(1500)
+    const ids = yo.registry.blocksArray.filter((x) => x.name === 'bed').map((x) => x.id)
+    const camas = yo.findBlocks({ matching: ids, maxDistance: 128, count: 10 })
+    const lejos = camas.sort((a, b) => b.distanceTo(yo.entity.position) - a.distanceTo(yo.entity.position))[0]
+    if (!lejos) { console.log('sin cama enemiga'); break }
+    const destino = lejos.offset(0.5, 0, 0.5)
+    console.log(`Islas ${i + 1} (${mov.modoPuente}): de ${yo.entity.position.floored()} a la cama ${lejos}, ${yo.entity.position.distanceTo(destino).toFixed(0)} bloques`)
+    const t0 = Date.now()
+    const reloj = setInterval(() => console.log(`   t=${((Date.now() - t0) / 1000).toFixed(0)} pos ${yo.entity.position.floored()} suelo=${yo.entity.onGround} puenteando=${mov.puenteando} bloques=${mov.stats.bloques}`), 4000)
+    const r = await mov.llegar(destino, { rango: 3 })
+    clearInterval(reloj)
+    const d = yo.entity.position.distanceTo(destino)
+    const v = await vivo('Piloto')
+    console.log(`  → ${JSON.stringify(r)} en ${((Date.now() - t0) / 1000).toFixed(1)} s, a ${d.toFixed(1)} de la cama, modo ${v.modo}, stats ${JSON.stringify(mov.stats)}`)
+    res.push({ ok: r.ok && d < 5 && v.modo === 'SURVIVAL', s: (Date.now() - t0) / 1000 })
+    mov.cerrar()
+    yo.chat('/lobby'); otro.chat('/lobby')
+    await esperar(2000)
+  }
   yo.quit(); otro.quit()
   return res
 }
@@ -236,8 +278,17 @@ async function pruebaBots (veces) {
   R = await rcon(PUERTO + 10)
   const modo = process.argv[2] || 'todo'
   const veces = Number(process.argv[3] || 3)
-  const tabla = { puente: pruebaPuente, pilar: pruebaPilar, clutch: pruebaClutch, duelo: pruebaDuelo, bots: pruebaBots }
-  const todos = modo === 'todo' ? Object.keys(tabla) : [modo]
+  const tabla = {
+    islas: pruebaIslas,
+    god: (n) => pruebaPuente(n, ['god']),            // godbridge: puente recto y en L sobre el vacío
+    godislas: (n) => pruebaIslas(n, ['god']),         // godbridge de isla a isla en Bedwars
+    puente: pruebaPuente,
+    pilar: pruebaPilar,
+    clutch: pruebaClutch,
+    duelo: pruebaDuelo,
+    bots: pruebaBots
+  }
+  const todos = modo === 'todo' ? Object.keys(tabla).filter((m) => !/islas|god/.test(m)) : [modo]
   const resumen = {}
   for (const m of todos) {
     try {

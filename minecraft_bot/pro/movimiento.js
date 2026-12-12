@@ -1,6 +1,6 @@
 'use strict'
 /*
- * Movimiento del modo Jugador: andar sin caerse al vacío, hacer puentes (agachado, como una persona),
+ * Movimiento del modo Jugador: andar sin caerse al vacío, hacer puentes (godbridge o agachado, como una persona),
  * subir en pilar y salvarse poniendo un bloque si le tiran.
  * Todo a velocidad humana: la cámara gira con un límite por tick y los bloques se ponen mirando a su cara.
  */
@@ -30,7 +30,8 @@ class Movimiento {
   constructor (bot, opciones = {}) {
     this.bot = bot
     this.log = opciones.log || (() => {})
-    this.rapido = !!opciones.rapido        // puentes más rápidos (suelta el sneak en el centro del bloque)
+    // puente: 'god' (de frente, godbridge), 'rapido' (de espaldas, suelta el sneak en medio) o 'seguro'
+    this.modoPuente = opciones.puente || (opciones.rapido ? 'rapido' : 'seguro')
     this.giroMax = opciones.giroMax || 28 // grados por tick como mucho (≈ 560°/s, una persona rápida)
     this.clutch = opciones.clutch !== false
     this.ultimoSuelo = null
@@ -322,162 +323,332 @@ class Movimiento {
   }
 
   /**
-   * Llegar a un sitio aunque haya vacío en medio: anda hasta el borde más cercano y hace puente.
-   * Devuelve { ok, motivo }.
+   * Llegar a un sitio aunque haya vacío en medio: anda hasta el borde más cercano y hace puente
+   * (godbridge, rápido o seguro según el estilo). Si el godbridge sale mal, sigue con el puente seguro.
+   * Devuelve { ok, motivo, bloques }.
    */
-  async llegar (destino, { rango = 2, cancelar = () => false, maxBloques = 80 } = {}) {
+  async llegar (destino, { rango = 2, cancelar = () => false, maxBloques = 80, modo = this.modoPuente } = {}) {
     const b = this.bot
-    if (await this.ir(destino, { rango, tiempo: 6000 })) return { ok: true, motivo: 'andando' }
-    if (cancelar()) return { ok: false, motivo: 'cancelado' }
-    const suelo = this.sueloConectado()
-    if (!suelo.length) return { ok: false, motivo: 'sin suelo' }
-    const dh = (c) => Math.hypot(c.x + 0.5 - destino.x, c.z + 0.5 - destino.z)
-    let borde = suelo[0]
-    for (const c of suelo) if (dh(c) < dh(borde) - 0.01) borde = c
-    if (dh(borde) <= rango + 0.5 && Math.abs(borde.y + 1 - destino.y) < 3) return { ok: await this.ir(borde.offset(0.5, 1, 0.5), { rango: 0.8 }), motivo: 'borde' }
-    if (!(await this.ir(borde.offset(0.5, 1, 0.5), { rango: 0.6, tiempo: 15000 }))) return { ok: false, motivo: 'no llego al borde' }
-    if (cancelar()) return { ok: false, motivo: 'cancelado' }
-    const r = await this.puente(destino, { cancelar, maxBloques, rango })
-    if (!r.ok) return r
-    if (destino.y > b.entity.position.y + 1.5) await this.pilar(Math.ceil(destino.y - b.entity.position.y), { cancelar })
-    await this.ir(destino, { rango, tiempo: 8000 })
-    return { ok: true, motivo: 'puente' }
+    let bloques = 0
+    for (let intento = 0; intento < 4; intento++) {
+      if (await this.ir(destino, { rango, tiempo: intento ? 10000 : 6000 })) return { ok: true, motivo: intento ? 'puente' : 'andando', bloques, modo }
+      if (cancelar()) return { ok: false, motivo: 'cancelado', bloques }
+      const suelo = this.sueloConectado()
+      if (!suelo.length) return { ok: false, motivo: 'sin suelo', bloques }
+      const dh = (c) => Math.hypot(c.x + 0.5 - destino.x, c.z + 0.5 - destino.z)
+      let borde = suelo[0]
+      for (const c of suelo) if (dh(c) < dh(borde) - 0.01) borde = c
+      if (dh(borde) <= rango + 0.5 && Math.abs(borde.y + 1 - destino.y) < 3) return { ok: await this.ir(borde.offset(0.5, 1, 0.5), { rango: 0.8 }), motivo: 'borde', bloques }
+      if (!(await this.ir(borde.offset(0.5, 1, 0.5), { rango: 0.6, tiempo: 15000 }))) return { ok: false, motivo: 'no llego al borde', bloques }
+      if (cancelar()) return { ok: false, motivo: 'cancelado', bloques }
+      const r = await this.puente(destino, { cancelar, maxBloques: maxBloques - bloques, rango, modo })
+      bloques += r.bloques || 0
+      if (!r.ok) {
+        if (cancelar() || /cancelado|sin bloques|demasiado|tiempo/.test(r.motivo)) return { ...r, bloques }
+        if (modo === 'god') { this.log(`El godbridge ha salido mal (${r.motivo}): sigo con puente normal.`); modo = 'seguro' } else if (intento >= 2) return { ...r, bloques }
+        continue
+      }
+      if (destino.y > b.entity.position.y + 1.5) await this.pilar(Math.ceil(destino.y - b.entity.position.y), { cancelar })
+    }
+    return { ok: await this.ir(destino, { rango, tiempo: 8000 }), motivo: 'puente', bloques, modo }
   }
 
   // ------------------------------------------------------------ puentes ---
   /**
-   * Puente hacia `destino` a la altura del bloque que pisa: de espaldas, agachado al llegar al borde,
-   * mirando a la cara del bloque antes de ponerlo. Sirve en recto y en diagonal (escalera de bloques).
+   * Puente hasta `destino` a la altura del bloque que pisa, en tramos rectos por los ejes (en L si va en
+   * diagonal), como hace la gente. Modos:
+   *  - 'god': de frente y sin agacharse, poniendo cada bloque justo cuando la mira roza el borde (godbridge).
+   *  - 'rapido': de espaldas, suelta el sneak en medio del bloque y se agacha al llegar al borde.
+   *  - 'seguro': de espaldas y siempre agachado.
    */
-  async puente (destino, { cancelar = () => false, maxBloques = 80, rango = 1.5, tiempo = 120000 } = {}) {
+  async puente (destino, { cancelar = () => false, maxBloques = 80, rango = 1.5, tiempo = 120000, modo = this.modoPuente } = {}) {
     const b = this.bot
-    const ap = this.apoyo()
-    if (!ap) return { ok: false, motivo: 'sin suelo' }
-    const y = ap.position.y
-    const inicio = b.entity.position.clone()
-    const dir = new Vec3(destino.x - inicio.x, 0, destino.z - inicio.z)
-    if (dir.norm() < 0.5) return { ok: true, motivo: 'ya estoy' }
-    const u = dir.normalize()
-    const yawEspaldas = yawHacia(-u.x, -u.z)
-    const pitchPuente = azar(77.5, 80.5) * RAD
+    const ap = this.apoyoCentro()
+    if (!ap) return { ok: false, motivo: 'sin suelo', bloques: 0, modo }
+    const est = { y: ap.position.y, destino, rango, cancelar, maxBloques, t0: Date.now(), tiempo, modo, puestos: 0, propios: new Set(), tick: 0, clic: -9, repetidos: new Map() }
     this.puenteando = true
-    let puestos = 0
-    let fallos = 0
-    let pendiente = null
-    let quieto = 0
-    let ultimaPos = b.entity.position.clone()
-    const t0 = Date.now()
-    const fin = (ok, motivo) => { this.soltar(); this.puenteando = false; return { ok, motivo, bloques: puestos } }
+    const fin = (ok, motivo) => { this.soltar(); this.puenteando = false; return { ok, motivo, bloques: est.puestos, modo } }
     try {
-      while (true) {
-        if (cancelar()) return fin(false, 'cancelado')
-        if (Date.now() - t0 > tiempo) return fin(false, 'tiempo')
-        const e = b.entity
-        const p = e.position
-        if (p.y < y + 1 - 1.2) { this.stats.caidas++; return fin(false, 'caído') }
-        const restante = Math.hypot(destino.x - p.x, destino.z - p.z)
-        if (restante <= rango) return fin(true, 'llegado')
-        if (puestos >= maxBloques) return fin(false, 'demasiado largo')
-        const bloque = inv.mejorBloque(b)
-        if (!bloque) return fin(false, 'sin bloques')
-        if (!b.heldItem || !inv.esBloque(b.heldItem)) await inv.empunar(b, bloque)
-
-        // dónde estoy y qué casilla toca poner
-        const s = this.apoyo() || b.blockAt(new Vec3(Math.floor(p.x), y, Math.floor(p.z)))
-        const S = s ? s.position : new Vec3(Math.floor(p.x), y, Math.floor(p.z))
-        const sig = this.siguienteCasilla(S, y, inicio, u, destino)
-
-        // cámara: de espaldas al destino y mirando abajo; ya asomado al borde, a la cara del bloque
-        // (asomado, la cara queda detrás y debajo de los pies: se ve sin darse la vuelta)
-        let listo = false
-        const asomado = sig && this.asomado(p, S, sig.d)
-        if (sig && asomado && !solido(b.blockAt(sig.c))) {
-          const cara = S.offset(0.5 + sig.d.x * 0.5, 0.5 + azar(-0.15, 0.15), 0.5 + sig.d.z * 0.5)
-          const a = this.angulosA(cara)
-          const falta = this.girar(a.yaw, a.pitch)
-          listo = falta < 6
-        } else {
-          this.girar(yawEspaldas, pitchPuente)
-        }
-
-        // piernas: hacia atrás; agachado cerca del borde (o siempre si no va en modo rápido)
-        const enBorde = this.cercaDeVacio(p, S, 0.6)
-        b.setControlState('back', true)
-        b.setControlState('sneak', !this.rapido || enBorde || !e.onGround)
-        // corregir la deriva lateral para no salirse de la línea
-        const lado = this.desvio(p, inicio, u)
-        b.setControlState('left', false)
-        b.setControlState('right', false)
-        if (Math.abs(lado) > 0.35 && !enBorde) b.setControlState(lado > 0 ? 'left' : 'right', true)
-
-        // poner el bloque cuando está asomado al borde y la mira está en la cara
-        if (sig && !pendiente && listo && asomado && !solido(b.blockAt(sig.c))) {
-          const cur = b.blockAtCursor(ALCANCE_BLOQUE)
-          const ref = b.blockAt(S)
-          const ok = cur && cur.position.equals(S) && cur.face === caraNumero(sig.d)
-          if (ok || fallos >= 2) {   // si la mira no cuadra tras dos intentos, se pone igual en esa cara
-            const delta = ok && cur.intersect ? cur.intersect.minus(S) : undefined
-            pendiente = b._placeBlockWithOptions(ref, sig.d, { forceLook: 'ignore', swingArm: 'right', delta })
-              .then(() => { puestos++; this.stats.bloques++; fallos = 0 })
-              .catch(() => { fallos++ })
-              .finally(() => { pendiente = null })
-          } else fallos += 0.25
-        }
-        if (fallos >= 6) return fin(false, 'no puedo poner bloques')
-
-        // atascado (algo en medio): salta una vez
-        if (p.distanceTo(ultimaPos) < 0.01 && !pendiente && !asomado) quieto++
-        else quieto = 0
-        ultimaPos = p.clone()
-        if (quieto > 40) return fin(false, 'atascado')
-        await b.waitForTicks(1)
+      let previo = null
+      let rodeo = false
+      for (let n = 0; n < 6; n++) {
+        const p = b.entity.position
+        const rx = destino.x - p.x; const rz = destino.z - p.z
+        if (Math.hypot(rx, rz) <= rango) return fin(true, 'llegado')
+        const d = this.ejeTramo(rx, rz, previo)
+        if (!d) return fin(true, 'alineado')
+        const antes = est.puestos
+        const r = modo === 'god' ? await this.tramoGod(d, est) : await this.tramoEspaldas(d, est)
+        // algo en medio sin haber puesto aún ningún bloque (un cofre, una pared): probar por el otro eje
+        if (r === 'obstáculo' && est.puestos === antes && !rodeo && Math.abs(d.x ? rz : rx) > 0.8) { rodeo = true; previo = d; continue }
+        if (r !== 'tramo') return fin(r === 'llegado' || r === 'tierra', r)
+        previo = d
       }
+      return fin(false, 'demasiados tramos')
     } catch (err) {
       return fin(false, err.message)
     }
   }
 
-  /** Casilla siguiente del puente desde S: la vecina (en cruz) que acerca al destino sin alejarse de la línea. */
-  siguienteCasilla (S, y, inicio, u, destino) {
-    const sx = Math.sign(u.x); const sz = Math.sign(u.z)
-    const cands = []
-    if (Math.abs(u.x) > 0.15) cands.push(new Vec3(sx, 0, 0))
-    if (Math.abs(u.z) > 0.15) cands.push(new Vec3(0, 0, sz))
-    let mejor = null
-    for (const d of cands) {
-      const c = new Vec3(S.x + d.x, y, S.z + d.z)
-      const cx = c.x + 0.5; const cz = c.z + 0.5
-      const lado = Math.abs((cx - inicio.x) * u.z - (cz - inicio.z) * u.x)
-      const dist = Math.hypot(destino.x - cx, destino.z - cz)
-      const puntos = lado * 1.3 + dist
-      if (!mejor || puntos < mejor.puntos) mejor = { c, d, puntos }
+  /** Eje del siguiente tramo: el que más falta, sin repetir el del tramo anterior. */
+  ejeTramo (rx, rz, previo) {
+    const opciones = []
+    if (Math.abs(rx) > 0.8) opciones.push({ d: new Vec3(Math.sign(rx), 0, 0), falta: Math.abs(rx) })
+    if (Math.abs(rz) > 0.8) opciones.push({ d: new Vec3(0, 0, Math.sign(rz)), falta: Math.abs(rz) })
+    opciones.sort((a, c) => c.falta - a.falta)
+    const buena = opciones.find((o) => !previo || !o.d.equals(previo)) || opciones[0]
+    return buena ? buena.d : null
+  }
+
+  /** Bloque que pisa justo debajo del centro (o cualquiera que pise). */
+  apoyoCentro () {
+    const p = this.bot.entity.position
+    const bl = this.bot.blockAt(new Vec3(Math.floor(p.x), Math.floor(p.y - 0.5), Math.floor(p.z)))
+    return solido(bl) ? bl : this.apoyo()
+  }
+
+  /** La fila de bloques del tramo: eje por el que avanza, eje lateral y la casilla k de la fila. */
+  lineaTramo (d, y) {
+    const ap = this.apoyoCentro()
+    const eje = d.x ? 'x' : 'z'
+    const lat = d.x ? 'z' : 'x'
+    const fila = ap ? ap.position[lat] : Math.floor(this.bot.entity.position[lat])
+    const sg = d.x || d.z
+    return { d, y, eje, lat, fila, sg, celda: (k) => (d.x ? new Vec3(k, y, fila) : new Vec3(fila, y, k)) }
+  }
+
+  /** Bloque de la fila sobre el que está (el de debajo del centro o, si ya se asoma, el de detrás). */
+  apoyoLinea (L) {
+    const k = Math.floor(this.bot.entity.position[L.eje])
+    for (const c of [L.celda(k), L.celda(k - L.sg)]) if (solido(this.bot.blockAt(c))) return c
+    return null
+  }
+
+  /** Cuánto se asoma el centro del jugador por el borde delantero de S (positivo = ya pasado el borde). */
+  asomo (L, S) {
+    const borde = S[L.eje] + (L.sg > 0 ? 1 : 0)
+    return (this.bot.entity.position[L.eje] - borde) * L.sg
+  }
+
+  /** Se mueve de lado (left/right según hacia dónde mire) hacia el centro de la fila. Devuelve si ya está centrado. */
+  centrar (L, umbral = 0.12) {
+    const b = this.bot
+    const e = b.entity
+    const off = e.position[L.lat] - (L.fila + 0.5)
+    const der = L.lat === 'x' ? Math.cos(e.yaw) : -Math.sin(e.yaw)   // derecha = (cos yaw, -sin yaw)
+    const r = off * der
+    const vuelve = e.velocity[L.lat] * Math.sign(off) < -0.04          // ya va hacia el centro: no apretar más
+    b.setControlState('left', r > umbral && !vuelve)
+    b.setControlState('right', r < -umbral && !vuelve)
+    return Math.abs(off) <= umbral
+  }
+
+  /** Frena agachado (sin caerse por el borde) hasta quedarse quieto. */
+  async frenar (maxTicks = 12) {
+    const b = this.bot
+    for (const c of ['forward', 'back', 'left', 'right', 'sprint']) b.setControlState(c, false)
+    b.setControlState('sneak', true)
+    for (let t = 0; t < maxTicks; t++) {
+      await b.waitForTicks(1)
+      const v = b.entity.velocity
+      if (Math.abs(v.x) < 0.005 && Math.abs(v.z) < 0.005) break
     }
-    return mejor
   }
 
-  /** Distancia lateral a la línea del puente (positivo = a la izquierda mirando de espaldas). */
-  desvio (p, inicio, u) { return (p.x - inicio.x) * u.z - (p.z - inicio.z) * u.x }
-
-  /** ¿Está a menos de `margen` de algún borde de S que dé al vacío? (para agacharse a tiempo) */
-  cercaDeVacio (p, S, margen) {
-    for (const d of [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)]) {
-      if (solido(this.bot.blockAt(S.plus(d)))) continue
-      if (this.cercaDelBorde(p, S, d, margen)) return true
+  /** Antes de un tramo: girar la cámara, centrarse en la fila (agachado) y, si hace falta, dar un paso atrás. */
+  async alinear (L, yaw, pitch, { atras = false } = {}) {
+    const b = this.bot
+    b.setControlState('forward', false)
+    for (let t = 0; t < 40; t++) {
+      const falta = this.girar(yaw, pitch)
+      b.setControlState('sneak', true)
+      const S = this.apoyoLinea(L)
+      const recular = atras && S && !solido(b.blockAt(S.plus(L.d))) && this.asomo(L, S) > -0.45
+      b.setControlState('back', !!recular)
+      const centrado = this.centrar(L, 0.1)
+      if (falta < 2 && centrado && !recular) break
+      await b.waitForTicks(1)
     }
-    return false
+    for (const c of ['back', 'left', 'right']) b.setControlState(c, false)
   }
 
-  cercaDelBorde (p, S, d, margen) {
-    const borde = d.x ? (d.x > 0 ? S.x + 1 : S.x) : (d.z > 0 ? S.z + 1 : S.z)
-    const v = d.x ? p.x : p.z
-    return Math.abs(borde - v) < margen || (d.x ? (d.x > 0 ? v > borde : v < borde) : (d.z > 0 ? v > borde : v < borde))
+  /** Comprobaciones de cada tick comunes a los dos tipos de puente. Devuelve un motivo para parar o null. */
+  async comprobarTramo (est) {
+    const b = this.bot
+    if (est.cancelar()) return 'cancelado'
+    if (Date.now() - est.t0 > est.tiempo) return 'tiempo'
+    const p = b.entity.position
+    if (p.y < est.y + 1 - 1.2) { this.stats.caidas++; return 'caído' }
+    if (Math.hypot(est.destino.x - p.x, est.destino.z - p.z) <= est.rango) { await this.frenar(); return 'llegado' }
+    if (est.puestos >= est.maxBloques) return 'demasiado largo'
+    const bloque = inv.mejorBloque(b)
+    if (!bloque) return 'sin bloques'
+    if (!b.heldItem || !inv.esBloque(b.heldItem)) {
+      b.setControlState('sneak', true)
+      await inv.empunar(b, bloque)
+    }
+    return null
   }
 
-  asomado (p, S, d) {
-    const borde = d.x ? (d.x > 0 ? S.x + 1 : S.x) : (d.z > 0 ? S.z + 1 : S.z)
-    const v = d.x ? p.x : p.z
-    const sgn = d.x || d.z
-    return (v - borde) * sgn > -0.08
+  /**
+   * Lo que hay delante en la fila: 'tierra' si ya pisa suelo que no ha puesto él (otra isla),
+   * 'obstáculo' si hay algo a la altura del cuerpo, 'fin' si se acaba el tramo, 'hueco' si toca poner bloque.
+   */
+  delante (L, S, est, tc) {
+    const b = this.bot
+    const N = S.plus(L.d)
+    const dentro = (N[L.eje] - tc) * L.sg <= 0
+    if (solido(b.blockAt(N))) {
+      if (est.puestos > 0 && !est.propios.has(N.toString())) return { que: 'tierra', N }
+      if (!libre(b.blockAt(N.offset(0, 1, 0))) || !libre(b.blockAt(N.offset(0, 2, 0)))) return { que: 'obstáculo', N }
+      return { que: dentro ? 'suelo' : 'fin', N }
+    }
+    return { que: dentro ? 'hueco' : 'fin', N }
+  }
+
+  /**
+   * Un tramo de godbridge: mirando de frente (yaw recto, ~77° hacia abajo) y andando sin agacharse.
+   * El bloque se pone en la cara delantera del bloque que pisa en el momento en que la mira roza su borde
+   * de arriba (como en 1.8), así que sale un clic por bloque, a ritmo de persona. Si el bloque no está a
+   * tiempo, se agacha en el borde (como haría cualquiera) y no se cae.
+   */
+  async tramoGod (d, est) {
+    const b = this.bot
+    const L = this.lineaTramo(d, est.y)
+    const tc = Math.floor(est.destino[L.eje])
+    const yawG = yawHacia(d.x, d.z) + azar(-0.6, 0.6) * RAD
+    const pitchG = -azar(76.5, 78) * RAD
+    const h = 1.62 / Math.tan(-pitchG)   // la mira cae sobre el bloque que pisa a esta distancia por delante del ojo
+    await this.alinear(L, yawG, pitchG, { atras: true })
+    let ultimaPos = b.entity.position.clone()
+    let quieto = 0
+    while (true) {
+      const motivo = await this.comprobarTramo(est)
+      if (motivo) return motivo
+      est.tick++
+      const e = b.entity
+      const p = e.position
+      this.girar(yawG + azar(-0.15, 0.15) * RAD, pitchG + azar(-0.15, 0.15) * RAD)
+      const S = this.apoyoLinea(L)
+      if (!S) { await b.waitForTicks(1); continue }   // un instante en el aire: el clutch vigila
+      const o = this.asomo(L, S)
+      const sig = this.delante(L, S, est, tc)
+      if (sig.que === 'tierra' || sig.que === 'obstáculo') { await this.frenar(); return sig.que }
+      if (sig.que === 'fin' && (S[L.eje] + 0.5 - p[L.eje]) * L.sg <= 0.3) { await this.frenar(); return 'tramo' }
+      // clic cuando la mira roza el borde (±medio tick de margen), nunca dos clics seguidos en menos de 2 ticks
+      if (sig.que === 'hueco' && o >= -(h + 0.1) && est.tick - est.clic >= 2) {
+        const k = sig.N.toString()
+        const veces = (est.repetidos.get(k) || 0) + 1
+        est.repetidos.set(k, veces)
+        if (veces > 3) { await this.frenar(); return 'no puedo poner bloques' }
+        this.ponerRozando(S, d, est)
+      }
+      // piernas: de frente; si el siguiente paso le sacaría del borde sin bloque delante, agachado
+      const vd = e.velocity[L.eje] * L.sg
+      const peligro = !solido(b.blockAt(sig.N)) && o + vd + 0.1 > 0.2
+      b.setControlState('forward', true)
+      b.setControlState('sneak', peligro || !e.onGround)
+      this.centrar(L, 0.12)
+      if (process.env.PILOTO_DEPURAR && est.tick % 10 === 0) {
+        console.log('[god]', JSON.stringify({ p: [p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2)], S: S.toString(), o: o.toFixed(2), vd: vd.toFixed(3), que: sig.que, puestos: est.puestos, yaw: (e.yaw / RAD).toFixed(1), pitch: (e.pitch / RAD).toFixed(1) }))
+      }
+      if (p.distanceTo(ultimaPos) < 0.005 && !peligro) quieto++
+      else quieto = 0
+      ultimaPos = p.clone()
+      if (quieto > 30) { await this.frenar(); return 'atascado' }
+      await b.waitForTicks(1)
+    }
+  }
+
+  /** Clic derecho en la cara `d` del bloque S, en su parte de arriba (donde roza la mira al hacer godbridge). */
+  ponerRozando (S, d, est) {
+    const b = this.bot
+    const item = b.heldItem
+    const N = S.plus(d)
+    const delta = new Vec3(0.5 + d.x * 0.5, azar(0.88, 0.99), 0.5 + d.z * 0.5)
+    est.clic = est.tick
+    b._genericPlace(b.blockAt(S), d, { forceLook: 'ignore', swingArm: 'right', delta }).catch(() => {})
+    // como el juego: el bloque aparece al momento en el cliente y el servidor lo confirma (o lo quita) después
+    const def = item && b.registry.blocksByName[item.name]
+    if (def && !b.registry.version['>=']('1.13')) b.world.setBlockStateId(N, (def.id << 4) | ((item.metadata || 0) & 15))
+    else if (def) b.world.setBlockStateId(N, def.defaultState != null ? def.defaultState : def.minStateId)
+    est.propios.add(N.toString())
+    est.puestos++
+    this.stats.bloques++
+  }
+
+  /**
+   * Un tramo de espaldas (puente normal): mirando hacia atrás y abajo, recula; ya asomado al borde,
+   * apunta a la cara del bloque que pisa (queda delante de la cámara, sin darse la vuelta) y lo pone.
+   */
+  async tramoEspaldas (d, est) {
+    const b = this.bot
+    const L = this.lineaTramo(d, est.y)
+    const tc = Math.floor(est.destino[L.eje])
+    const rapido = est.modo === 'rapido'
+    const yawE = yawHacia(-d.x, -d.z) + azar(-1, 1) * RAD
+    const pitchE = -azar(77.5, 80.5) * RAD
+    await this.alinear(L, yawE, pitchE)
+    let pendiente = null
+    let fallos = 0
+    let ultimaPos = b.entity.position.clone()
+    let quieto = 0
+    while (true) {
+      const motivo = await this.comprobarTramo(est)
+      if (motivo) return motivo
+      est.tick++
+      const e = b.entity
+      const p = e.position
+      const S = this.apoyoLinea(L)
+      if (!S) { this.girar(yawE, pitchE); await b.waitForTicks(1); continue }
+      const o = this.asomo(L, S)
+      const sig = this.delante(L, S, est, tc)
+      if (sig.que === 'tierra' || sig.que === 'obstáculo') { await this.frenar(); return sig.que }
+      const vd = e.velocity[L.eje] * L.sg
+      const agachado = !rapido || (sig.que !== 'suelo' && o + vd + 0.1 > -0.35) || !e.onGround
+      if (sig.que === 'fin' && (S[L.eje] + 0.5 - p[L.eje]) * L.sg <= (agachado ? 0.1 : 0.3)) { await this.frenar(); return 'tramo' }
+
+      // cámara: de espaldas y abajo; ya asomado (centro pasado el borde), a la cara del bloque que pisa
+      const asomado = sig.que === 'hueco' && o > 0.08
+      let listo = false
+      if (asomado) {
+        const borde = S[L.eje] + (L.sg > 0 ? 1 : 0)
+        const cara = L.celda(0)
+        cara[L.eje] = borde
+        cara[L.lat] = L.fila + 0.5
+        cara.y = est.y + 0.5 + azar(-0.15, 0.15)
+        const a = this.angulosA(cara)
+        listo = this.girar(a.yaw, a.pitch) < 6
+      } else this.girar(yawE, pitchE)
+
+      // piernas: hacia atrás, agachado al llegar al borde (o siempre en el modo seguro)
+      b.setControlState('back', true)
+      b.setControlState('sneak', agachado)
+      this.centrar(L, 0.15)
+
+      if (asomado && listo && !pendiente) {
+        const cur = b.blockAtCursor(ALCANCE_BLOQUE)
+        const ok = cur && cur.position.equals(S) && cur.face === caraNumero(d)
+        if (ok || fallos >= 2) {   // si la mira no cuadra tras dos intentos, se pone igual en esa cara
+          const delta = ok && cur.intersect ? cur.intersect.minus(S) : undefined
+          est.clic = est.tick
+          est.propios.add(sig.N.toString())   // antes de que llegue la respuesta: no confundirlo con otra isla
+          pendiente = b._placeBlockWithOptions(b.blockAt(S), d, { forceLook: 'ignore', swingArm: 'right', delta })
+            .then(() => { est.puestos++; this.stats.bloques++; fallos = 0 })
+            .catch(() => { fallos++ })
+            .finally(() => { pendiente = null })
+        } else fallos += 0.25
+      }
+      if (process.env.PILOTO_DEPURAR && est.tick % 20 === 0) {
+        console.log('[puente]', JSON.stringify({ p: [p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2)], S: S.toString(), o: o.toFixed(2), que: sig.que, asomado, listo, fallos, yaw: (e.yaw / RAD).toFixed(0), pitch: (e.pitch / RAD).toFixed(0) }))
+      }
+      if (fallos >= 6) return 'no puedo poner bloques'
+      if (p.distanceTo(ultimaPos) < 0.005 && !pendiente && !asomado) quieto++
+      else quieto = 0
+      ultimaPos = p.clone()
+      if (quieto > 40) { await this.frenar(); return 'atascado' }
+      await b.waitForTicks(1)
+    }
   }
 
   // ------------------------------------------------------------ pilar ---
@@ -498,7 +669,7 @@ class Movimiento {
       let puesto = false
       for (let t = 0; t < 14; t++) {
         await b.waitForTicks(1)
-        this.girar(b.entity.yaw, 89.5 * RAD)
+        this.girar(b.entity.yaw, -89.5 * RAD)
         if (b.entity.position.y > ap.position.y + 2.05) {
           b.setControlState('jump', false)
           try {

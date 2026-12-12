@@ -92,6 +92,13 @@ interfaz/ (Svelte)     vista «Minecraft»: mando (servidor, juego, modalidad, e
       Resultado en el campo de pruebas: puentes rectos y diagonales 4/4 (~1 bloque/s, agachado en el borde),
       pilar 5/5, salvarse del vacío 11/12 con empujones de 0,55–0,93, duelos contra muñeco y bot contra bot
       terminados con ganador; 1.9+ (Paper 1.20.4) respeta el enfriamiento de la espada (≥ 625 ms).
+      **Godbridge** (después de M2): de frente, ~77° hacia abajo, sin agacharse; pone cada bloque en la cara
+      delantera del que pisa justo cuando la mira roza su borde (un clic por bloque, ≥ 2 ticks entre clics) y
+      se agacha en el borde solo si el bloque no llega a tiempo. Los puentes van ahora por tramos rectos
+      (en «L» si el destino está en diagonal). Modo por estilo: agresivo y equilibrado `god`, defensivo
+      `rapido`; se fuerza con el ajuste `puente` (`god`, `rapido`, `seguro`); si el godbridge falla sigue con
+      el seguro. Resultado: isla a isla de Bedwars (34 bloques) 4/4 en 9,3 s (seguro 25 s, rápido 19 s; antes
+      42 s); recto + «L» 8/8.
 - [ ] **M3 Bedwars**: tienda, mejoras, generadores, defensa, rush y romper camas, centro, equipos, party,
       estilos.
 - [ ] **M4 Skywars**: jaula, saqueo, mejor equipo, puentes, pelea, final, estilos.

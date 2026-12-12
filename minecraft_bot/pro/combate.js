@@ -70,6 +70,7 @@ class Combate {
     this.ultimoAtaque = 0
     this.agresor = null
     this.historial = new Map()   // id -> posiciones recientes (para calcular su velocidad)
+    this.inalcanzables = new Map()   // id -> hasta cuándo no perseguirle (está al otro lado del vacío)
     this.stats = { golpes: 0, aciertos: 0, recibidos: 0, peleas: 0, ganadas: 0, flechas: 0, manzanas: 0 }
     this._tick = () => this.registrar()
     this._dano = (ent) => this.alDano(ent)
@@ -232,9 +233,16 @@ class Combate {
   /** El que hay que atender ya: el que me pega o el enemigo visible más cercano a menos de `rango`. */
   amenaza (rango = 6) {
     const a = this.ultimoAgresor()
-    if (a && this.esJugadorReal(a) && this.distancia(a) < rango + 2) return a
-    for (const en of this.enemigos(rango)) if (this.veo(en)) return en
+    if (a && this.esJugadorReal(a) && this.distancia(a) < rango + 2 && this.alcanzable(a)) return a
+    for (const en of this.enemigos(rango)) if (this.veo(en) && this.alcanzable(en)) return en
     return null
+  }
+
+  /** ¿Merece la pena ir a por él? No si hace poco no había camino hasta él (salvo que ya esté encima). */
+  alcanzable (ent) {
+    const hasta = this.inalcanzables.get(ent.id)
+    if (!hasta || Date.now() > hasta) { this.inalcanzables.delete(ent.id); return true }
+    return this.distancia(ent) < 3.6
   }
 
   // --------------------------------------------------------- pelear ---
@@ -272,11 +280,18 @@ class Combate {
     let sinCamino = 0
     let ultimaVidaBaja = 0
     const t0 = Date.now()
+    const cuenta = { ticks: 0, veo: 0, alcanzo: 0, mirandole: 0, siguiendo: 0, clics: 0 }
     const fin = (r) => {
+      if (r === 'tiempo' && process.env.PILOTO_DEPURAR !== '0') {
+        const yo = b.entity && b.entity.position
+        this.log('DIAG pelea por tiempo: ' + JSON.stringify({ cuenta, yo: yo && yo.floored().toString(), el: obj.position.floored().toString(), d: this.distancia(obj).toFixed(1),
+          firme: yo ? this.lineaFirme(yo, obj.position) : null, vida: b.health }))
+      }
       mov.soltar()
       if (siguiendo) b.pathfinder.setGoal(null)
       this.objetivo = null
       if (r === 'muerto') this.stats.ganadas++
+      if (r === 'inalcanzable') this.inalcanzables.set(obj.id, Date.now() + 15000)
       return r
     }
     try {
@@ -301,6 +316,7 @@ class Combate {
 
         // la mira que ya conoce el servidor (la del tick anterior) es la que vale para pegar
         const mirandole = alcanzo && d <= ALCANCE && this.apuntado(obj)
+        cuenta.ticks++; if (veo) cuenta.veo++; if (alcanzo) cuenta.alcanzo++; if (mirandole) cuenta.mirandole++; if (siguiendo) cuenta.siguiendo++
         // cámara
         const punto = this.puntoDeMira(obj, d < 3 ? 1 : 2)
         const a = mov.angulosA(punto)
@@ -345,6 +361,11 @@ class Combate {
       }
     } catch (e) {
       this.log('Fallo en la pelea:', e.message)
+      if (/Timeout waiting/.test(e.message)) {
+        const b = this.bot; const p = b.entity && b.entity.position
+        this.log('DIAG', JSON.stringify({ pos: p && p.floored(), col: p ? !!b.world.getColumnAt(p) : null, bloque: p && b.blockAt(p) ? b.blockAt(p).name : null,
+          vida: b.health, vivo: b.isAlive, modo: b.game && b.game.gameMode, fisica: b.physicsEnabled, montado: !!b.vehicle }))
+      }
       return fin('error')
     }
   }

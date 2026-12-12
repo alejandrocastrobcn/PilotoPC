@@ -5,6 +5,7 @@ const mineflayer = require('mineflayer')
 const { pathfinder } = require('mineflayer-pathfinder')
 const { texto, norm, evento, log } = require('./util')
 const { P } = require('./servidores')
+const arreglarChunksVacios = require('./mundo')
 
 function crear (cfg, perfil) {
   const opciones = {
@@ -26,6 +27,7 @@ function crear (cfg, perfil) {
   }
   log(`Conectando a ${perfil.nombre} (${opciones.host}:${opciones.port}) como ${opciones.username}…`)
   const bot = mineflayer.createBot(opciones)
+  arreglarChunksVacios(bot)
   bot.loadPlugin(pathfinder)
   return bot
 }

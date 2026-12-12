@@ -51,6 +51,17 @@ function conectar () {
     log(`Dentro de ${perfil.nombre} · Minecraft ${bot.version}`)
     evento('conectado', { servidor: perfil.nombre, version: bot.version, usuario: bot.username })
   })
+  // vigilante: si la física se para (chunk sin cargar bajo los pies...), se apunta por qué
+  let ultimoTick = Date.now()
+  bot.on('physicsTick', () => { ultimoTick = Date.now() })
+  const vigilante = setInterval(() => {
+    if (!estado.conectado || !bot.entity || Date.now() - ultimoTick < 2500) return
+    const p = bot.entity.position
+    log('DIAG física parada', JSON.stringify({ pos: p && p.floored(), col: p ? !!bot.world.getColumnAt(p) : null, bloque: p && bot.blockAt(p) ? bot.blockAt(p).name : null,
+      vida: bot.health, vivo: bot.isAlive, modo: bot.game && bot.game.gameMode, fisica: bot.physicsEnabled, fase: det && det.fase }))
+    ultimoTick = Date.now()
+  }, 1000)
+  bot.once('end', () => clearInterval(vigilante))
   bot.on('pro:auth', (tipo) => autenticar(tipo))
   bot.on('pro:party', (lider) => aceptarParty(lider))
   bot.on('pro:fase', (f, antes) => alCambiarFase(f, antes))
@@ -339,7 +350,7 @@ const servidor = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && r === '/ajustes') {
       const b = await leerCuerpo(req)
-      for (const k of ['juego', 'modalidad', 'insane', 'estilo', 'estilo_partida', 'chat', 'dueno', 'party', 'partidas']) if (k in b) cfg[k] = b[k]
+      for (const k of ['juego', 'modalidad', 'insane', 'estilo', 'estilo_partida', 'puente', 'chat', 'dueno', 'party', 'partidas']) if (k in b) cfg[k] = b[k]
       log('Ajustes cambiados: ' + Object.keys(b).join(', '))
       return ok({ ok: true })
     }
