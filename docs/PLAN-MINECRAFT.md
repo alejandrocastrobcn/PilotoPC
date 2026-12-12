@@ -75,6 +75,13 @@ interfaz/ (Svelte)     vista «Minecraft»: mando (servidor, juego, modalidad, e
   elige con muestreo de Thompson (gana más el que más gana, sin dejar de probar los otros); la IA resume
   lecciones («en este mapa el rojo rushea al minuto») que se le dan en la siguiente partida.
 
+## Versiones
+
+- **Foco: 1.8.8** (la de Hypixel/Universocraft para Bedwars y Skywars). Todo se prueba y se afina en 1.8.8.
+- **1.9+ guardado, sin optimizar por ahora**: el combate respeta el enfriamiento del ataque y está probado en
+  Paper 1.20.4 (`pruebas/minecraft/prueba_v19.js`); el resto (tiendas, menús, mapas de versiones nuevas) se
+  dejará para más adelante.
+
 ## Fases (rama `mc`)
 
 - [x] **M1 Base**: conexión pro (perfiles, Microsoft, no premium, reconexión, bans), menús, detección,
