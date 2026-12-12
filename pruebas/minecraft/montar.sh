@@ -1,6 +1,7 @@
 #!/bin/bash
 # Campo de pruebas del bot: servidor Paper 1.8.8 real + plugin ArenaPrueba (Bedwars y Skywars).
 # Uso: montar.sh CARPETA PUERTO [en|es] [opciones -D extra...]
+#   RCON en PUERTO+10 (clave «pruebas») para las pruebas: give, tp, arena centro/donde/vida/empujar/plataforma
 #   en = mensajes y menús estilo Hypixel; es = estilo Universocraft (añade -Darena.auth=true para /register /login)
 # Necesita Java 8 (apt install openjdk-8-jdk-headless) y acceso a fill.papermc.io y piston-data.mojang.com.
 set -e
@@ -43,6 +44,9 @@ gamemode=2
 difficulty=1
 allow-nether=false
 pvp=true
+enable-rcon=true
+rcon.port=$((PUERTO + 10))
+rcon.password=pruebas
 PROP
 sed -i 's/connection-throttle: 4000/connection-throttle: 0/' bukkit.yml 2>/dev/null || true
 nohup $J8/java -Xmx2G -Darena.idioma="$IDIOMA" "$@" -jar paper.jar nogui < /dev/null > servidor.log 2>&1 &

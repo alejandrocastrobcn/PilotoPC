@@ -77,11 +77,14 @@ interfaz/ (Svelte)     vista «Minecraft»: mando (servidor, juego, modalidad, e
 
 ## Fases (rama `mc`)
 
-- [ ] **M1 Base**: conexión pro (perfiles, Microsoft, no premium, reconexión, bans), menús, detección,
+- [x] **M1 Base**: conexión pro (perfiles, Microsoft, no premium, reconexión, bans), menús, detección,
       modo Jugador con puente HTTP y eventos; **campo de pruebas** (Paper 1.8.8 real + plugin propio con
       lobby, selector, /play, Bedwars y Skywars al estilo Hypixel/Universocraft, ES y EN).
-- [ ] **M2 Movimiento y combate**: caminos seguros, puentes, pilar, clutch; PvP completo. Pruebas bot
+- [x] **M2 Movimiento y combate**: caminos seguros, puentes, pilar, clutch; PvP completo. Pruebas bot
       contra muñecos y bot contra bot en el servidor real.
+      Resultado en el campo de pruebas: puentes rectos y diagonales 4/4 (~1 bloque/s, agachado en el borde),
+      pilar 5/5, salvarse del vacío 11/12 con empujones de 0,55–0,93, duelos contra muñeco y bot contra bot
+      terminados con ganador; 1.9+ (Paper 1.20.4) respeta el enfriamiento de la espada (≥ 625 ms).
 - [ ] **M3 Bedwars**: tienda, mejoras, generadores, defensa, rush y romper camas, centro, equipos, party,
       estilos.
 - [ ] **M4 Skywars**: jaula, saqueo, mejor equipo, puentes, pelea, final, estilos.

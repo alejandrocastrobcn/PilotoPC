@@ -468,6 +468,7 @@ public class Arena extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender s, Command cmd, String label, String[] a) {
         if (!(s instanceof Player)) {
             if (cmd.getName().equals("arena") && a.length >= 2 && a[0].equals("min")) { MIN = Integer.parseInt(a[1]); s.sendMessage("min=" + MIN); }
+            if (cmd.getName().equals("arena") && a.length >= 2) consola(s, a);
             return true;
         }
         Player p = (Player) s;
@@ -515,6 +516,46 @@ public class Arena extends JavaPlugin implements Listener {
                 return true;
             default:
                 return true;
+        }
+    }
+
+    /** Órdenes para las pruebas del bot (desde la consola o RCON). */
+    void consola(CommandSender s, String[] a) {
+        Player o = Bukkit.getPlayerExact(a[1]);
+        if (o == null) { s.sendMessage("no está " + a[1]); return; }
+        Partida x = partidaDe.get(o.getUniqueId());
+        switch (a[0]) {
+            case "centro": {   // arena centro <jugador> [dx dz]: al centro del mapa de su partida
+                if (x == null) { s.sendMessage("no juega"); return; }
+                double dx = a.length >= 4 ? Double.parseDouble(a[2]) : 0, dz = a.length >= 4 ? Double.parseDouble(a[3]) : 0;
+                o.teleport(new Location(x.w, x.ox + 0.5 + dx, x.Y + 1, 0.5 + dz));
+                s.sendMessage("ok " + o.getName() + " " + (x.ox + dx) + " " + (x.Y + 1) + " " + dz);
+                return;
+            }
+            case "donde": {
+                Location l = o.getLocation();
+                s.sendMessage(String.format(java.util.Locale.ROOT, "%s %s %.2f %.2f %.2f vida=%.1f modo=%s partida=%s", o.getName(), l.getWorld().getName(), l.getX(), l.getY(), l.getZ(), o.getHealth(), o.getGameMode(), x == null ? "-" : x.ox + "," + x.Y));
+                return;
+            }
+            case "vida": {
+                o.setHealth(Math.min(20, Double.parseDouble(a[2])));
+                s.sendMessage("ok");
+                return;
+            }
+            case "empujar": {   // arena empujar <jugador> vx vy vz
+                o.setVelocity(new org.bukkit.util.Vector(Double.parseDouble(a[2]), Double.parseDouble(a[3]), Double.parseDouble(a[4])));
+                s.sendMessage("ok");
+                return;
+            }
+            case "plataforma": {   // arena plataforma <jugador> radio: suelo de piedra alrededor (para duelos)
+                int r = Integer.parseInt(a[2]);
+                Location l = o.getLocation();
+                U.llenar(l.getWorld(), l.getBlockX() - r, l.getBlockY() - 1, l.getBlockZ() - r, l.getBlockX() + r, l.getBlockY() - 1, l.getBlockZ() + r, Material.STONE, 0);
+                s.sendMessage("ok");
+                return;
+            }
+            default:
+                s.sendMessage("?");
         }
     }
 
