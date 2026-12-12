@@ -46,8 +46,13 @@ def main():
     args = p.parse_args()
 
     sin_ventana = args.modo or args.tarea or args.comprobar or args.remoto or args.actualizar
-    from piloto.reparar import revisar
-    if not revisar(con_ventana=not sin_ventana):
+    from piloto import espacio
+    espacio.variables_de_usuario()   # modelos de IA y navegador en otro disco (MOVER_A_OTRO_DISCO.bat)
+    from piloto import reparar
+    if not reparar.revisar(con_ventana=not sin_ventana):
+        lleno = espacio.poco_espacio()
+        if lleno or espacio.disco_lleno(reparar.ultimo_error):
+            _no_arranca("PilotoPC no puede instalar las piezas de la versión nueva.\n\n" + espacio.consejo_lleno(lleno))
         _no_arranca("Faltan librerías de PilotoPC y no se pudieron instalar (¿sin internet?).\n"
                     "Conéctate a internet y vuelve a abrir PilotoPC, o ejecuta INSTALAR.bat.")
     if not sin_ventana:
@@ -124,10 +129,13 @@ def _no_arranca(mensaje: str):
     import traceback
     from pathlib import Path
     carpeta = Path(__file__).resolve().parent / "registros"
-    carpeta.mkdir(exist_ok=True)
-    with (carpeta / "errores.log").open("a", encoding="utf-8") as f:
-        f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + mensaje + "\n" + traceback.format_exc() + "\n")
-    mensaje += "\n\nDetalles en registros\\errores.log"
+    try:   # con el disco lleno puede no poder escribirse: el cuadro de aviso sale igual
+        carpeta.mkdir(exist_ok=True)
+        with (carpeta / "errores.log").open("a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + mensaje + "\n" + traceback.format_exc() + "\n")
+        mensaje += "\n\nDetalles en registros\\errores.log"
+    except OSError:
+        pass
     print(mensaje)
     if sys.platform.startswith("win"):
         try:

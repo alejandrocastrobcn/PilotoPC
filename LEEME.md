@@ -222,7 +222,7 @@ nada tuyo: tus datos se quedan en tu PC).
 ## 8. Problemas frecuentes
 
 **Primero abre Ajustes › Diagnóstico** (también desde el móvil). Revisa la IA, el navegador, la pantalla, Minecraft,
-el acceso desde el móvil, el tipo de red de Windows, el Firewall y el inicio con Windows, y te dice qué hacer con lo
+el acceso desde el móvil, el espacio en disco, el tipo de red de Windows, el Firewall y el inicio con Windows, y te dice qué hacer con lo
 que falle. También se ejecuta solo después de cada actualización. El informe queda
 en `registros\diagnostico.json`.
 
@@ -239,7 +239,30 @@ en `registros\diagnostico.json`.
 | El móvil no conecta | En Dispositivos, *Acceso desde el móvil* encendido y el PC con PilotoPC abierto (junto al reloj). En casa: permite Python en el Firewall de Windows (Redes privadas). Fuera de casa: mira en Dispositivos que *Cualquier red* diga *Disponible* (si no, *Reintentar ya*). La app reintenta sola y te dice qué pasa. |
 | La app pide vincular otra vez | Se desvinculó ese móvil en el PC (o «Desvincular todos»). Vuelve a escanear el QR de Dispositivos › Vincular un móvil. |
 | La huella no aparece | Necesita un bloqueo de pantalla (PIN, patrón o huella) en el móvil. Se puede desactivar en Ajustes › Esta app. |
+| El disco C: está lleno («No queda espacio en el disco») | Lleva PilotoPC y la IA a otro disco con **`MOVER_A_OTRO_DISCO.bat`** (aquí debajo). |
 | Error al abrir la app | Abre `INICIAR_CON_CONSOLA.bat` y mira `registros\errores.log`. |
+
+### Pasar PilotoPC a otro disco (si el C: está lleno)
+
+Lo que más ocupa son los **modelos de IA** (varios GB) y el navegador de PilotoPC. Para llevarlo todo al disco D:
+
+1. Haz **doble clic en `MOVER_A_OTRO_DISCO.bat`**, dentro de la carpeta de PilotoPC. Si Windows dice *"Windows
+   protegió tu PC"*: **Más información → Ejecutar de todas formas**.
+2. Te enseña qué va a mover y cuánto ocupa. Escribe **S** y pulsa Intro.
+3. Espera (los modelos tardan unos minutos). Al acabar, PilotoPC se abre solo desde el disco nuevo.
+
+Mueve PilotoPC entero (con tus ajustes, tareas, dispositivos vinculados y su Python), los modelos de IA (a
+`D:\Ollama\models`) y el navegador de PilotoPC (a `D:\ms-playwright`), y borra descargas temporales que ya no
+hacen falta (cachés de Python y Node.js). **Primero copia, comprueba que todo llegó bien y solo entonces borra lo
+del C:**; si algo falla, deja lo original donde estaba.
+También arregla los iconos del Escritorio y del menú Inicio y el inicio con Windows. No toca los programas Ollama,
+Python ni Node.js ni tus archivos personales. Se puede repetir sin miedo: lo que ya está en D: no lo vuelve a mover.
+
+- ¿No tienes disco D:? Usa el otro disco que tengas (si hay varios, te pregunta cuál). ¿Prefieres otro aunque
+  tengas D:? Ábrelo desde una ventana de comandos con la letra detrás: `MOVER_A_OTRO_DISCO.bat E:`.
+- ¿No tienes el archivo (el C: estaba tan lleno que PilotoPC no pudo actualizarse)? Abre
+  <https://github.com/alejandrocastrobcn/PilotoPC/blob/main/MOVER_A_OTRO_DISCO.bat>, pulsa **Download raw file**
+  (el icono de la flecha hacia abajo) y haz doble clic en el archivo descargado: busca solo dónde está PilotoPC.
 
 ## 9. Archivos y carpetas
 
@@ -250,6 +273,7 @@ en `registros\diagnostico.json`.
 - `datos/`: dispositivos vinculados (llaves guardadas con hash), avisos, macros, programadas y ajustes del acceso
   remoto (**no lo compartas**). `motor/`: el conector del túnel.
 - `movil/PilotoPC.apk`: la app de Android que tu PC ofrece a tus móviles.
+- `MOVER_A_OTRO_DISCO.bat`: lleva PilotoPC y la IA a otro disco (apartado 8).
 
 ## 10. Línea de comandos (opcional)
 

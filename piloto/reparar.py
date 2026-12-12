@@ -22,6 +22,7 @@ REQUISITOS = RAIZ / "requirements.txt"
 MARCA = CARPETA_DATOS / "requisitos.json"
 IMPRESCINDIBLES = ("aiohttp", "requests", "PIL", "qrcode", "psutil")   # sin estas no se puede abrir
 REINTENTAR_CADA = 3600                     # si falló, no reintentar en cada arranque (sin internet tarda)
+ultimo_error = ""                          # lo que dijo pip la última vez que falló (p. ej. disco lleno)
 
 
 def _huella() -> str:
@@ -66,13 +67,16 @@ def _python_consola() -> str:
 
 
 def instalar() -> tuple[bool, str]:
+    from .espacio import entorno_pip, limpiar_temporal
     flags = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
-    try:
+    try:   # temporales en el disco de PilotoPC y sin caché: el C: puede estar lleno
         r = subprocess.run([_python_consola(), "-m", "pip", "install", "-r", str(REQUISITOS),
-                            "--disable-pip-version-check", "-q"], capture_output=True, text=True,
-                           creationflags=flags, timeout=1800, cwd=str(RAIZ))
+                            "--disable-pip-version-check", "-q", "--no-cache-dir"], capture_output=True, text=True,
+                           creationflags=flags, timeout=1800, cwd=str(RAIZ), env=entorno_pip())
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)
+    finally:
+        limpiar_temporal()
     return r.returncode == 0, (r.stderr or r.stdout or "")[-800:]
 
 
@@ -128,7 +132,9 @@ def revisar(con_ventana: bool = True) -> bool:
         return True
     if not falta and marca.get("fallo") == huella and time.time() - float(marca.get("cuando", 0)) < REINTENTAR_CADA:
         return True                        # falló hace poco: arrancar con lo que hay (hay planes B)
+    global ultimo_error
     ok, texto = _con_ventanita(instalar) if con_ventana else instalar()
+    ultimo_error = "" if ok else texto
     if ok:
         marcar()
     else:

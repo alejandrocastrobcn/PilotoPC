@@ -73,6 +73,23 @@ def c_librerias(cfg):
     return OK, f"Librerías de Python completas ({len(LIBRERIAS)})."
 
 
+def c_disco(cfg):
+    from .espacio import MOVER, discos_importantes, libre, tam
+    datos = [(d, libre(r)) for d, r in discos_importantes()]
+    datos = [(d, b) for d, b in datos if b is not None]
+    if not datos:
+        return None
+    d, b = min(datos, key=lambda x: x[1])
+    if b < 1024 ** 3:
+        return ERROR, (f"El disco {d} está casi lleno (quedan {tam(b)}): la IA, las actualizaciones y las librerías "
+                       f"pueden fallar. Libera espacio o haz doble clic en {MOVER} (en la carpeta de PilotoPC) "
+                       "para llevar PilotoPC y la IA a otro disco.")
+    if b < 5 * 1024 ** 3:
+        return AVISO, (f"Queda poco espacio en el disco {d} ({tam(b)}). Si se llena, libera espacio o usa "
+                       f"{MOVER} (en la carpeta de PilotoPC) para llevar PilotoPC y la IA a otro disco.")
+    return OK, "Espacio en disco suficiente (" + ", ".join(f"{d} {tam(b)} libres" for d, b in datos) + ")."
+
+
 def c_ia(cfg, nucleo=None):
     """Pide a la IA una respuesta de verdad y mide si va bien: tiempo, si razona por dentro
     antes de responder y qué parte cabe en la gráfica. Si algo se puede arreglar solo, lo arregla."""
@@ -319,7 +336,8 @@ def c_inicio(cfg):
 
 
 COMPROBACIONES = (
-    ("Versión", c_version), ("Python", c_python), ("Librerías", c_librerias), ("Ventana", c_ventana),
+    ("Versión", c_version), ("Python", c_python), ("Librerías", c_librerias), ("Disco", c_disco),
+    ("Ventana", c_ventana),
     ("Motor", c_motor), ("IA", c_ia),
     ("Pantalla", c_pantalla), ("Navegador", c_navegador), ("Minecraft", c_minecraft), ("Móvil", c_movil),
     ("Red", c_red_privada), ("Firewall", c_firewall), ("Inicio", c_inicio),

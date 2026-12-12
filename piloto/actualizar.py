@@ -26,6 +26,7 @@ import requests
 
 from . import VERSION
 from .config import PREDETERMINADA, RAIZ
+from .espacio import carpeta_temporal, consejo_lleno, disco_lleno, entorno_pip, libre, limpiar_temporal, unidad
 
 URL_VERSION = "https://raw.githubusercontent.com/{repo}/{rama}/piloto/__init__.py"
 URL_ZIP = "https://codeload.github.com/{repo}/zip/refs/heads/{rama}"
@@ -97,7 +98,10 @@ def descargar_e_instalar(cfg_act: dict, log=print) -> dict:
         r.raise_for_status()
     except requests.RequestException as e:
         raise ErrorActualizacion(f"No se pudo descargar la actualización: {e}") from e
-    temporal = Path(tempfile.mkdtemp(prefix="pilotopc_"))
+    try:   # en el disco de PilotoPC, no en el temporal de Windows (el C: puede estar lleno)
+        temporal = Path(tempfile.mkdtemp(prefix="pilotopc_", dir=str(carpeta_temporal())))
+    except OSError as e:
+        raise ErrorActualizacion(consejo_lleno() if disco_lleno(e) else f"No pude preparar la actualización: {e}") from e
     try:
         with zipfile.ZipFile(io.BytesIO(r.content)) as z:
             for nombre in z.namelist():  # protección contra rutas raras dentro del zip
@@ -121,6 +125,14 @@ def descargar_e_instalar(cfg_act: dict, log=print) -> dict:
 
         cambios = {"pip": not igual("requirements.txt"), "npm": not igual("minecraft_bot/package.json"),
                    "version": version_nueva, "anterior": VERSION}
+        # ¿Cabe? Si el disco se llenara a mitad de la copia quedaría una mezcla de versiones: mejor no empezar.
+        a_copiar = sum(p.stat().st_size for p in nuevo.rglob("*")
+                       if p.is_file() and not _preservado(p.relative_to(nuevo).as_posix()))
+        hace_falta = 2 * a_copiar + 50 * 1024 ** 2   # archivos nuevos + copia de seguridad + margen
+        queda = libre(RAIZ)
+        if queda is not None and queda < hace_falta:
+            raise ErrorActualizacion(f"No hay sitio para instalar la versión {version_nueva}. "
+                                     + consejo_lleno([(unidad(RAIZ), queda)]))
         copia = COPIAS / f"{VERSION}_{time.strftime('%Y%m%d-%H%M%S')}"
         nuevos = set()
         for origen in nuevo.rglob("*"):
@@ -151,6 +163,10 @@ def descargar_e_instalar(cfg_act: dict, log=print) -> dict:
         _limpiar_copias()
         log(f"✅ Código actualizado a la versión {version_nueva} (copia de la anterior en .copia_seguridad).")
         return cambios
+    except OSError as e:
+        if disco_lleno(e):
+            raise ErrorActualizacion(consejo_lleno()) from e
+        raise
     finally:
         shutil.rmtree(temporal, ignore_errors=True)
 
@@ -217,10 +233,16 @@ def _finalizar(pid: int, cambios: dict):
     notas = []
     if cambios.get("pip"):
         r = subprocess.run([_python_consola(), "-m", "pip", "install", "-r", str(RAIZ / "requirements.txt"),
-                            "--disable-pip-version-check", "-q"], capture_output=True, text=True,
-                           creationflags=_SIN_CONSOLA)
-        notas.append("librerías actualizadas" if r.returncode == 0 else "fallo al actualizar librerías: "
-                     + (r.stderr or r.stdout)[-300:])
+                            "--disable-pip-version-check", "-q", "--no-cache-dir"], capture_output=True, text=True,
+                           creationflags=_SIN_CONSOLA, env=entorno_pip())
+        limpiar_temporal()
+        salida = (r.stderr or r.stdout or "")
+        if r.returncode == 0:
+            notas.append("librerías actualizadas")
+        elif disco_lleno(salida):
+            notas.append("no se pudieron instalar las librerías nuevas: " + consejo_lleno())
+        else:
+            notas.append("fallo al actualizar librerías: " + salida[-300:])
         if r.returncode == 0:
             from .reparar import marcar
             marcar()     # si falló, PilotoPC lo reintentará al abrirse (piloto/reparar.py)

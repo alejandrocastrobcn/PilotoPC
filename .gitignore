@@ -16,3 +16,4 @@ minecraft_bot/node_modules/
 minecraft_bot/cache_auth/
 minecraft_bot/package-lock.json
 interfaz/node_modules/
+.temporal/
