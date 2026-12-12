@@ -101,6 +101,9 @@ interfaz/ (Svelte)     vista «Minecraft»: mando (servidor, juego, modalidad, e
       42 s); recto + «L» 8/8.
 - [ ] **M3 Bedwars**: tienda, mejoras, generadores, defensa, rush y romper camas, centro, equipos, party,
       estilos.
+      Avance: partidas completas en solitario en el campo de pruebas (cama rota + muerte final + victoria):
+      contra un muñeco con la cama tapada, victoria en 67 s; bot contra bot, victorias en 124 s y 69 s.
+      Falta: mejoras de equipo, ir al centro (diamantes/esmeraldas), dobles/tríos/cuartetos con party.
 - [ ] **M4 Skywars**: jaula, saqueo, mejor equipo, puentes, pelea, final, estilos.
 - [ ] **M5 IA y aprendizaje**: estratega, conversación, diario, estadísticas, adaptativo que aprende.
 - [ ] **M6 Interfaz**: vista Minecraft (mando, estado, 3D, mapa, chat, estadísticas, cuentas), móvil, avisos,

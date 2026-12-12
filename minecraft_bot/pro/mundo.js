@@ -51,3 +51,41 @@ module.exports = function arreglarMundo (bot) {
   }, 150)
   bot.once('end', () => clearInterval(vigilar))
 }
+
+/**
+ * Busca bloques (por id) en los trozos ya cargados, solo entre las alturas y0..y1 y a menos de `radio` en horizontal
+ * de `centro`. En 1.8 bot.findBlocks mira uno a uno todos los bloques de cada sección y en un mapa grande deja
+ * el bot congelado varios segundos (sin física: no se puede salvar si le empujan). Esto mira solo la franja de
+ * alturas que interesa y cede el turno cada pocos trozos para que la física siga a 20 ticks por segundo.
+ */
+async function escanear (bot, { ids, centro, radio = 96, y0 = 0, y1 = 255, max = 100 }) {
+  const { Vec3 } = require('vec3')
+  const quiero = new Set(ids)
+  const out = []
+  if (!quiero.size) return out
+  const cols = bot.world.async.columns
+  const p = new Vec3(0, 0, 0)
+  let n = 0
+  for (const k of Object.keys(cols)) {
+    const [cx, cz] = k.split(',').map(Number)
+    const x0 = cx * 16; const z0 = cz * 16
+    if (Math.abs(x0 + 8 - centro.x) > radio + 8 || Math.abs(z0 + 8 - centro.z) > radio + 8) continue
+    const col = cols[k]
+    if (!col) continue
+    for (let y = Math.max(0, y0); y <= Math.min(255, y1); y++) {
+      for (let x = 0; x < 16; x++) {
+        for (let z = 0; z < 16; z++) {
+          p.set(x, y, z)
+          if (quiero.has(col.getBlockType(p))) {
+            out.push(new Vec3(x0 + x, y, z0 + z))
+            if (out.length >= max) return out
+          }
+        }
+      }
+    }
+    if (++n % 4 === 0) await new Promise((resolve) => setImmediate(resolve))
+  }
+  return out
+}
+
+module.exports.escanear = escanear

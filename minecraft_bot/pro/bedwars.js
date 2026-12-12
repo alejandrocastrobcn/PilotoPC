@@ -12,6 +12,7 @@ const { solido } = require('./movimiento')
 const inv = require('./inventario')
 const menus = require('./menus')
 const { esperar, azar, norm } = require('./util')
+const { escanear } = require('./mundo')
 
 const MONEDA = { iron: /^iron_ingot$/, gold: /^gold_ingot$/, diamond: /^diamond$/, emerald: /^emerald$/ }
 const NIVEL_ARMADURA = { leather: 0, chainmail: 1, iron: 2, diamond: 3 }
@@ -94,7 +95,7 @@ class Bedwars extends Cerebro {
   async alEmpezar () {
     await esperar(1200)
     this.base = this.bot.entity.position.clone()
-    this.verMapa()
+    await this.verMapa()
     // el generador: donde aparecen los lingotes de hierro cerca de la base
     for (let i = 0; i < 8 && !this.gen; i++) {
       const it = this.objetosSueltos(/iron_ingot|gold_ingot/, this.base, 16)
@@ -110,10 +111,19 @@ class Bedwars extends Cerebro {
     this.evento('mapa', { cama: !!this.cama, enemigas: this.camas.length - (this.cama ? 1 : 0), diamantes: this.diamantes.length, esmeraldas: this.esmeraldas.length })
   }
 
-  verMapa () {
+  async verMapa () {
+    if (this.viendoMapa) return
+    this.viendoMapa = true
+    try { await this._verMapa() } catch (e) {} finally { this.viendoMapa = false }
+  }
+
+  async _verMapa () {
     const b = this.bot
+    // camas y generadores están a la altura de las islas: solo se mira esa franja (y sin congelar el bot)
+    const yc = Math.floor(b.entity.position.y)
+    const zona = { centro: this.base || b.entity.position, radio: 112, y0: yc - 12, y1: yc + 12 }
     const ids = b.registry.blocksArray.filter((x) => x.name === 'bed' || x.name.endsWith('_bed')).map((x) => x.id)
-    const pos = b.findBlocks({ matching: ids, maxDistance: 128, count: 80 })
+    const pos = await escanear(b, { ...zona, ids, max: 80 })
     const camas = []
     const usados = new Set()
     for (const p of pos) {
@@ -131,9 +141,9 @@ class Bedwars extends Cerebro {
       this.cama = mejor
     }
     // generadores de diamante y esmeralda: el bloque del suelo o el letrero flotante
-    const gens = (nombreBloque, re) => {
-      const r = b.findBlocks({ matching: b.registry.blocksByName[nombreBloque] ? [b.registry.blocksByName[nombreBloque].id] : [], maxDistance: 128, count: 12 })
-        .map((p) => p.offset(0.5, 1, 0.5))
+    const gens = async (nombreBloque, re) => {
+      const def = b.registry.blocksByName[nombreBloque]
+      const r = (await escanear(b, { ...zona, ids: def ? [def.id] : [], max: 12 })).map((p) => p.offset(0.5, 1, 0.5))
       for (const e of Object.values(b.entities)) {
         if (!/armor_?stand/i.test(e.name || '')) continue
         const n = norm(menus.nombreEntidad(b, e))
@@ -141,8 +151,8 @@ class Bedwars extends Cerebro {
       }
       return r
     }
-    this.diamantes = gens('diamond_block', /^(diamond|diamante)s?$/)
-    this.esmeraldas = gens('emerald_block', /^(emerald|esmeralda)s?$/)
+    this.diamantes = await gens('diamond_block', /^(diamond|diamante)s?$/)
+    this.esmeraldas = await gens('emerald_block', /^(emerald|esmeralda)s?$/)
   }
 
   camaExiste (c) { return c.bloques.some((p) => { const x = this.bot.blockAt(p); return x && /bed/.test(x.name) }) }
@@ -243,7 +253,7 @@ class Bedwars extends Cerebro {
     if (Math.random() < 0.1) this.verMapa()
     const s = this.situacion()
     const a = this.com.amenaza(this.rangoAmenaza())
-    if (a) return { nombre: 'pelear', texto: `peleando con ${a.username}`, fn: (c) => this.pelear(a, c) }
+    if (this.quierePelear(a)) return { nombre: 'pelear', texto: `peleando con ${a.username}`, fn: (c) => this.pelear(a, c) }
     const inv_ = this.invasorCama()
     if (inv_) return { nombre: 'defender', texto: 'defendiendo mi cama', fn: (c) => this.defender(inv_, c) }
 
@@ -493,8 +503,10 @@ class Bedwars extends Cerebro {
       }
     }
     const quedan = pendientes().length
+    this.intentosTapar = (this.intentosTapar || 0) + 1
     this.log(`Cama tapada: ${puestos} bloques, quedan ${quedan} huecos.`)
-    if (quedan <= 2 || !inv.mejorBloque(this.bot)) { this.defensaHecha = true; this.capasDefensa = capas; this.evento('cama_tapada', { capas, bloques: puestos }) }
+    // al tercer intento, los huecos que no se pueden tapar se dejan
+    if (quedan <= 2 || !inv.mejorBloque(this.bot) || this.intentosTapar >= 3) { this.defensaHecha = true; this.capasDefensa = capas; this.evento('cama_tapada', { capas, bloques: puestos }) }
   }
 
   // ------------------------------------------------------------ ataque ---
@@ -504,9 +516,11 @@ class Bedwars extends Cerebro {
       const clave = cama.centro.toString()
       this.log(`Voy a por la cama de ${cama.centro.floored()}.`)
       this.evento('ataque', { cama: [Math.floor(cama.centro.x), Math.floor(cama.centro.y), Math.floor(cama.centro.z)] })
-      const r = await this.mov.llegar(cama.centro, { rango: 3, cancelar })
+      // ya al lado (p. ej. tras matar al que la defendía): directo a romperla, sin buscar caminos
+      const cerca = cama.centro.distanceTo(this.bot.entity.position) <= 7
+      const r = cerca ? { ok: true } : await this.mov.llegar(cama.centro, { rango: 3, cancelar })
       if (cancelar()) return
-      if (!r.ok && cama.centro.distanceTo(this.bot.entity.position) > 6) {
+      if (!r.ok && cama.centro.distanceTo(this.bot.entity.position) > 10) {   // a menos, romperCama se acerca solo
         this.fallosAtaque.set(clave, (this.fallosAtaque.get(clave) || 0) + 1)
         this.log('No llego a esa cama:', r.motivo)
         return
@@ -536,36 +550,51 @@ class Bedwars extends Cerebro {
 
   /** Rompe la defensa en línea recta hasta la cama y la cama. */
   async romperCama (cama, cancelar) {
+    this.rompiendoCama = true   // concentrado: solo se para si alguien está encima o le dejan con poca vida
+    const t0 = Date.now()
+    this.rotura = { rotos: {}, motivo: '' }
+    try {
+      const ok = await this._romperCama(cama, cancelar)
+      const rotos = Object.entries(this.rotura.rotos).map(([n, k]) => `${n}×${k}`).join(', ') || 'nada'
+      this.log(`Romper cama: ${ok ? 'ROTA' : 'no (' + (this.rotura.motivo || (cancelar() ? 'interrumpido' : '¿?')) + ')'} en ${((Date.now() - t0) / 1000).toFixed(1)} s; roto: ${rotos}.`)
+      return ok
+    } finally { this.rompiendoCama = false; this.subido = false }
+  }
+
+  async _romperCama (cama, cancelar) {
     const b = this.bot
     const noSeRompe = new Set()
-    for (let i = 0; i < 40 && !cancelar(); i++) {
-      if (!this.camaExiste(cama)) { this.log('¡Cama enemiga rota!'); return true }
-      const objetivo = cama.bloques.map((p) => p.offset(0.5, 0.3, 0.5)).sort((a, c) => a.distanceTo(b.entity.position) - c.distanceTo(b.entity.position))[0]
+    for (let i = 0; i < 60 && !cancelar(); i++) {
+      if (!this.camaExiste(cama)) return true
       const ojo = b.entity.position.offset(0, b.entity.eyeHeight || 1.62, 0)
-      if (objetivo.distanceTo(ojo) > 4.3) {
-        if (!(await this.mov.ir(objetivo, { rango: 2.5, tiempo: 5000 }))) {
-          // atascado contra la defensa: romper lo que haya delante a la altura de los ojos y de los pies
-          const x = this.primeroEnMedio(objetivo)
-          if (x && x.position.distanceTo(ojo) < 4.5 && !noSeRompe.has(x.position.toString())) {
-            if (!(await this.romper(x, cancelar))) noSeRompe.add(x.position.toString())
-            continue
-          }
-          return false
-        }
+      const objetivo = cama.bloques.map((p) => p.offset(0.5, 0.3, 0.5)).sort((a, c) => a.distanceTo(ojo) - c.distanceTo(ojo))[0]
+      const dist = objetivo.distanceTo(ojo)
+      // lo primero entre los ojos y la cama: la cama misma o un bloque de la defensa
+      const x = this.primeroEnMedio(objetivo)
+      const alcance = x && x.position.offset(0.5, 0.5, 0.5).distanceTo(ojo) <= 4.4
+      if (x && alcance && !noSeRompe.has(x.position.toString())) {
+        const antes = x.name
+        const ok = await this.romper(x, cancelar)
+        const ahora = b.blockAt(x.position)
+        if (!ok || (ahora && ahora.name === antes)) noSeRompe.add(x.position.toString())
+        else this.rotura.rotos[antes] = (this.rotura.rotos[antes] || 0) + 1
         continue
       }
-      const x = this.primeroEnMedio(objetivo)
-      if (!x) { await esperar(150); continue }
-      if (noSeRompe.has(x.position.toString())) {
-        // por aquí no se puede: subir un bloque y probar desde arriba
+      if (x && alcance) {
+        // por aquí no se puede (obsidiana sin pico...): subir un bloque y probar desde arriba
         if (!this.subido) { this.subido = true; await this.mov.pilar(1, { cancelar }); continue }
+        this.rotura.motivo = 'no puedo romper ' + x.name
         return false
       }
-      const antes = x.name
-      const ok = await this.romper(x, cancelar)
-      if (!ok || (b.blockAt(x.position) && b.blockAt(x.position).name === antes)) noSeRompe.add(x.position.toString())
+      if (dist > 4.0) {
+        const antes = dist
+        await this.acercarse(objetivo, { rango: 3.6, tiempo: 2500, cancelar })
+        const despues = objetivo.distanceTo(b.entity.position.offset(0, b.entity.eyeHeight || 1.62, 0))
+        if (despues > antes - 0.3 && despues > 4.4) { this.rotura.motivo = `no me acerco (a ${despues.toFixed(1)})`; return false }
+        continue
+      }
+      await esperar(100)
     }
-    this.subido = false
     return !this.camaExiste(cama)
   }
 

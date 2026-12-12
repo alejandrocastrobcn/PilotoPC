@@ -549,7 +549,7 @@ class Movimiento {
       b.setControlState('forward', true)
       b.setControlState('sneak', peligro || !e.onGround)
       this.centrar(L, 0.12)
-      if (process.env.PILOTO_DEPURAR && est.tick % 10 === 0) {
+      if (process.env.PILOTO_DEPURAR === '1' && est.tick % 10 === 0) {
         console.log('[god]', JSON.stringify({ p: [p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2)], S: S.toString(), o: o.toFixed(2), vd: vd.toFixed(3), que: sig.que, puestos: est.puestos, yaw: (e.yaw / RAD).toFixed(1), pitch: (e.pitch / RAD).toFixed(1) }))
       }
       if (p.distanceTo(ultimaPos) < 0.005 && !peligro) quieto++
@@ -639,7 +639,7 @@ class Movimiento {
             .finally(() => { pendiente = null })
         } else fallos += 0.25
       }
-      if (process.env.PILOTO_DEPURAR && est.tick % 20 === 0) {
+      if (process.env.PILOTO_DEPURAR === '1' && est.tick % 20 === 0) {
         console.log('[puente]', JSON.stringify({ p: [p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2)], S: S.toString(), o: o.toFixed(2), que: sig.que, asomado, listo, fallos, yaw: (e.yaw / RAD).toFixed(0), pitch: (e.pitch / RAD).toFixed(0) }))
       }
       if (fallos >= 6) return 'no puedo poner bloques'
@@ -693,6 +693,16 @@ class Movimiento {
     const p = this.bot.entity.position
     const n = Math.hypot(dx, dz) || 1
     return this.pisable(new Vec3(p.x + dx / n * paso, p.y, p.z + dz / n * paso), 3)
+  }
+
+  /** ¿Delante (dirección fwd) hay un escalón de un bloque que se sube saltando (y sitio para la cabeza)? */
+  escalonDelante (fwd, paso = 0.6) {
+    const p = this.bot.entity.position
+    const n = Math.hypot(fwd.x, fwd.z) || 1
+    const x = Math.floor(p.x + fwd.x / n * paso); const z = Math.floor(p.z + fwd.z / n * paso); const y = Math.floor(p.y + 0.01)
+    const libre = (b) => b && !solido(b) && !peligroso(b)
+    return solido(this.bot.blockAt(new Vec3(x, y, z))) && libre(this.bot.blockAt(new Vec3(x, y + 1, z))) &&
+      libre(this.bot.blockAt(new Vec3(x, y + 2, z))) && libre(this.bot.blockAt(new Vec3(Math.floor(p.x), y + 2, Math.floor(p.z))))
   }
 
   /** Dirección (x, z) hacia el interior del suelo (lejos del vacío) o null si está todo firme alrededor. */

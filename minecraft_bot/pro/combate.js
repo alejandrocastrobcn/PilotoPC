@@ -265,7 +265,7 @@ class Combate {
    * Pelea con `obj` hasta que muera, se escape, o `cancelar()` diga basta.
    * Devuelve 'muerto' | 'desaparecido' | 'lejos' | 'inalcanzable' | 'huyo' | 'cancelado' | 'tiempo' | 'me muero'.
    */
-  async pelear (obj, { cancelar = () => false, maxMs = 45000, perseguir } = {}) {
+  async pelear (obj, { cancelar = () => false, maxMs = 45000, perseguir, sinHuir = false } = {}) {
     const b = this.bot
     const mov = this.mov
     this.objetivo = obj
@@ -278,11 +278,13 @@ class Combate {
     let cambioLado = Date.now() + azar(400, 1200)
     let siguiendo = false
     let sinCamino = 0
+    let rodearHasta = 0           // una vez rodeando, seguir un rato (si no, va y viene entre recto y rodear)
+    let atasco = null             // yendo recto empujando hacia delante: ¿me muevo de verdad?
     let ultimaVidaBaja = 0
     const t0 = Date.now()
     const cuenta = { ticks: 0, veo: 0, alcanzo: 0, mirandole: 0, siguiendo: 0, clics: 0 }
     const fin = (r) => {
-      if (r === 'tiempo' && process.env.PILOTO_DEPURAR !== '0') {
+      if (r === 'tiempo' && process.env.PILOTO_DEPURAR && process.env.PILOTO_DEPURAR !== '0') {   // solo en pruebas
         const yo = b.entity && b.entity.position
         this.log('DIAG pelea por tiempo: ' + JSON.stringify({ cuenta, yo: yo && yo.floored().toString(), el: obj.position.floored().toString(), d: this.distancia(obj).toFixed(1),
           firme: yo ? this.lineaFirme(yo, obj.position) : null, vida: b.health }))
@@ -309,7 +311,7 @@ class Combate {
         // ¿huir? con muy poca vida y sin manzanas, se aparta hacia dentro de la isla
         if (b.health <= this.e.huirVida && !inv.buscar(b, /golden_apple/) && d < 5) {
           if (Date.now() - ultimaVidaBaja > 2500) { ultimaVidaBaja = Date.now(); this.log('Poca vida: me aparto.') }
-          if (this.cfg.huir !== false) return fin('huyo')
+          if (this.cfg.huir !== false && !sinHuir) return fin('huyo')
         }
         // manzana de oro con poca vida (sin dejar de moverse)
         if (!this.comiendo && b.health <= this.e.manzanaVida && inv.buscar(b, /golden_apple/) && (d > 2.5 || b.health <= 6)) this.comer()
@@ -325,15 +327,22 @@ class Combate {
         // piernas
         const yo = b.entity.position
         const rectoVacio = !this.lineaFirme(yo, obj.position)
-        if ((!veo || rectoVacio) && d > 3.2) {
+        // el paso directo hacia él pisa vacío (él en el puente y yo en la isla, o al revés): rodear por donde se pueda
+        const pasoMalo = !mov.seguroHacia(obj.position.x - yo.x, obj.position.z - yo.z)
+        // yendo recto 1,2 s sin moverme apenas (algo en medio que no se salta): rodear
+        const empujo = !siguiendo && d > ALCANCE && b.getControlState('forward')
+        if (!empujo || !atasco || yo.distanceTo(atasco.p) > 0.6) atasco = empujo ? { t: Date.now(), p: yo.clone() } : null
+        else if (Date.now() - atasco.t > 1200) { rodearHasta = Date.now() + 2500; atasco = null }
+        if (((!veo || rectoVacio) && d > 3.2) || (pasoMalo && d > ALCANCE - 0.3) || (Date.now() < rodearHasta && d > ALCANCE)) {
           // rodear por suelo firme con el buscador de caminos
-          if (!siguiendo) { b.pathfinder.setGoal(new goals.GoalFollow(obj, 1.6), true); siguiendo = true }
+          if (!siguiendo) { b.pathfinder.setGoal(new goals.GoalFollow(obj, 1.6), true); siguiendo = true; rodearHasta = Math.max(rodearHasta, Date.now() + 1200) }
           if (!b.pathfinder.isMoving()) sinCamino++
           else sinCamino = 0
           if (sinCamino > 30) return fin('inalcanzable')
         } else {
           if (siguiendo) { b.pathfinder.setGoal(null); siguiendo = false; sinCamino = 0 }
           this.piernas(obj, d, { wtap: wtap > 0, lado })
+          if (b.getControlState('forward')) cuenta.adelante = (cuenta.adelante || 0) + 1
         }
         if (wtap > 0) wtap--
         if (Date.now() > cambioLado) {
@@ -407,7 +416,9 @@ class Combate {
     b.setControlState('sneak', false)
     // saltos para críticos (solo en suelo firme y si delante no hay vacío)
     const saltar = b.entity.onGround && d < 3.4 && d > 1.6 && Math.random() < this.e.saltos && mov.seguroHacia(fwd.x, fwd.z, 1.6)
-    b.setControlState('jump', saltar)
+    // un escalón de un bloque delante: se salta, como haría cualquiera
+    const escalon = adelante && b.entity.onGround && b.entity.isCollidedHorizontally && mov.escalonDelante && mov.escalonDelante(fwd)
+    b.setControlState('jump', saltar || escalon)
   }
 
   /** ¿Se puede ir andando en línea recta hasta allí sin pisar vacío? */

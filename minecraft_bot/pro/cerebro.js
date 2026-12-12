@@ -14,6 +14,9 @@ const { esperar, azar, norm, Cancelado } = require('./util')
 const CARAS = [new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(0, 1, 0)]
 const ESTILOS = ['agresivo', 'equilibrado', 'defensivo']
 
+// bloques que hacen algo al hacer clic derecho (para poner un bloque encima hay que ir agachado)
+const INTERACTIVOS = /bed|chest|crafting_table|workbench|furnace|door|trapdoor|fence_gate|lever|button|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|beacon|noteblock|jukebox|cake|repeater|comparator|daylight/
+
 class Cerebro {
   constructor (ctx) {
     Object.assign(this, ctx)   // bot, det, cfg, perfil, diario, estado, log, evento
@@ -28,7 +31,8 @@ class Cerebro {
     this.com = new Combate(this.bot, { mov: this.mov, det: this.det, cfg: this.cfg, log: this.log })
     this.com.estilo(this.estilo)
     this.registroTareas = []
-    this._golpeado = (quien) => { if (quien && this.tarea !== 'pelear') this.interrumpir('me atacan') }
+    // si le pegan deja lo que hace y se defiende (salvo con la cama enemiga casi rota y vida de sobra)
+    this._golpeado = (quien) => { if (quien && this.tarea !== 'pelear' && !(this.rompiendoCama && this.bot.health > 9)) this.interrumpir('me atacan') }
     this.bot.on('pro:golpeado', this._golpeado)
     this.vigia = setInterval(() => { try { this.vigilar() } catch (e) {} }, 200)
   }
@@ -88,16 +92,17 @@ class Cerebro {
   vigilar () {
     if (!this.activo() || this.det.fase !== 'partida' || !this.bot.entity) return
     if (!this.mov.puenteando) this.mov.modoPuente = this.modoPuente(this.estilo)   // por si lo cambian desde la app
-    if (this.tarea !== 'pelear' && !this.mov.puenteando) {
-      const a = this.com.amenaza(this.rangoAmenaza())
-      if (a) this.interrumpir('amenaza: ' + a.username)
-    } else if (this.mov.puenteando && this.tarea !== 'pelear') {
-      // haciendo puente solo se para si le pegan o alguien está ya encima
-      const a = this.com.amenaza(3.5)
-      if (a) this.interrumpir('amenaza en el puente: ' + a.username)
+    if (this.tarea !== 'pelear') {
+      // rompiendo una cama o haciendo puente solo se para si alguien está ya encima; si no, en cuanto se acerca
+      const enfocado = this.rompiendoCama ? 2.8 : this.mov.puenteando ? 3.5 : null
+      const a = this.com.amenaza(enfocado || this.rangoAmenaza())
+      if (this.quierePelear(a)) this.interrumpir((enfocado ? 'amenaza encima: ' : 'amenaza: ') + a.username)
     }
     if (this.vigilarJuego) this.vigilarJuego()
   }
+
+  /** ¿Toca pelear con esta amenaza? Recién huido, solo si le vuelve a pegar. */
+  quierePelear (a) { return !!a && (Date.now() > (this.huidaHasta || 0) || !!this.com.ultimoAgresor(800)) }
 
   rangoAmenaza () { return { agresivo: 9, equilibrado: 7, defensivo: 6 }[this.estilo] }
 
@@ -144,9 +149,27 @@ class Cerebro {
     this.tarea = 'pelear'
     this.estado.accion = `peleando con ${obj.username}`
     this.evento('pelea', { contra: obj.username })
-    const r = await this.com.pelear(obj, { cancelar: () => !this.activo() || this.det.fase !== 'partida' || (cancelar && cancelar() && this.tarea !== 'pelear'), ...opciones })
+    const sigue = () => !this.activo() || this.det.fase !== 'partida' || (cancelar && cancelar() && this.tarea !== 'pelear')
+    // ya huía y me sigue pegando: escapar no funciona, así que me doy la vuelta y peleo hasta el final
+    if (Date.now() < (this.huidaHasta || 0) && this.com.ultimoAgresor(800)) {
+      if (!opciones.sinHuir) this.log(`${obj.username} me persigue: me doy la vuelta y peleo.`)
+      opciones = { ...opciones, sinHuir: true }
+    }
+    let r = await this.com.pelear(obj, { cancelar: sigue, ...opciones })
+    // al otro lado de un hueco pequeño: unos bloques de puente hacia él y a seguir (lo que haría cualquiera)
+    if (r === 'inalcanzable' && this.bot.entities[obj.id] && !sigue() && this.estilo !== 'defensivo' && inv.bloques(this.bot) >= 6) {
+      const d = obj.position.distanceTo(this.bot.entity.position)
+      if (d < 14 && Math.abs(obj.position.y - this.bot.entity.position.y) < 2.5) {
+        this.log(`${obj.username} está al otro lado del vacío: puente corto hacia él.`)
+        const p = await this.mov.puente(obj.position, { rango: 1.8, maxBloques: 14, tiempo: 15000, cancelar: sigue })
+        if (p.ok && this.bot.entities[obj.id] && !sigue()) {
+          this.com.inalcanzables.delete(obj.id)
+          r = await this.com.pelear(obj, { cancelar: sigue, ...opciones })
+        }
+      }
+    }
     this.log(`Pelea con ${obj.username}: ${r}.`)
-    if (r === 'huyo') await this.huir()
+    if (r === 'huyo') { this.huidaHasta = Date.now() + 3000; await this.huir() }
     if (r === 'inalcanzable' || r === 'lejos') await this.distancia(obj)
     return r
   }
@@ -192,17 +215,20 @@ class Cerebro {
       const ref = b.blockAt(c.minus(cara))
       if (!solido(ref)) continue
       const punto = ref.position.offset(0.5 + cara.x * 0.5, 0.5 + cara.y * 0.5, 0.5 + cara.z * 0.5)
-      const d = punto.distanceTo(ojo)
-      if (d > 4.4) continue
-      if (!mejor || d < mejor.d) mejor = { ref, cara, punto, d }
+      // una cama, un cofre, una puerta... se usan al hacer clic: mejor otro apoyo; si no hay, agachado
+      const usable = INTERACTIVOS.test(ref.name)
+      const d = punto.distanceTo(ojo) + (usable ? 3 : 0)
+      if (punto.distanceTo(ojo) > 4.4) continue
+      if (!mejor || d < mejor.d) mejor = { ref, cara, punto, d, usable }
     }
     if (!mejor || cancelar()) return false
     await inv.empunar(b, bloque)
     await this.mov.mirar(mejor.punto, { tolerancia: 5, maxTicks: 12 })
+    if (mejor.usable) { b.setControlState('sneak', true); await b.waitForTicks(2) }
     try {
       await b._placeBlockWithOptions(mejor.ref, mejor.cara, { forceLook: 'ignore', swingArm: 'right' })
       return true
-    } catch (e) { return false }
+    } catch (e) { return false } finally { if (mejor.usable) b.setControlState('sneak', false) }
   }
 
   /** Rompe un bloque con la mejor herramienta, mirándolo antes. */
@@ -220,12 +246,36 @@ class Cerebro {
     try { await b.dig(bloque, 'ignore'); return true } catch (e) { return false }
   }
 
+  /** Ir deprisa a un punto cercano: en línea recta si el suelo es firme (como cualquiera); si no, con el buscador de caminos. */
+  async acercarse (punto, { rango = 3.8, tiempo = 3000, cancelar = () => false } = {}) {
+    const b = this.bot
+    const t0 = Date.now()
+    const ojo = () => b.entity.position.offset(0, b.entity.eyeHeight || 1.62, 0)
+    try {
+      while (Date.now() - t0 < tiempo && !cancelar()) {
+        if (ojo().distanceTo(punto) <= rango) return true
+        if (!this.com.lineaFirme(b.entity.position, punto)) {
+          this.mov.soltar()
+          return await this.mov.ir(punto, { rango: Math.max(1.5, rango - 1.2), tiempo: Math.max(1000, tiempo - (Date.now() - t0)) })
+        }
+        const a = this.mov.angulosA(punto)
+        this.mov.girar(a.yaw, Math.max(-0.6, Math.min(0.6, a.pitch)))
+        b.setControlState('forward', true)
+        b.setControlState('sprint', true)
+        b.setControlState('jump', b.entity.onGround && b.entity.isCollidedHorizontally)   // un escalón de un bloque
+        await b.waitForTicks(1)
+      }
+      return ojo().distanceTo(punto) <= rango
+    } finally { this.mov.soltar() }
+  }
+
   /** Lo primero que hay en línea recta entre los ojos y `punto` (para romper defensas en orden). */
   primeroEnMedio (punto) {
     const b = this.bot
     const o = b.entity.position.offset(0, b.entity.eyeHeight || 1.62, 0)
     const d = punto.minus(o)
-    return b.world.raycast(o, d.normalize(), d.norm() + 0.5, (x) => x.boundingBox === 'block' || /bed/.test(x.name))
+    const largo = d.norm()   // antes de normalize(), que cambia el propio vector
+    return b.world.raycast(o, d.normalize(), largo + 0.5, (x) => x.boundingBox === 'block' || /bed/.test(x.name))
   }
 
   // ------------------------------------------------------------ objetos ---

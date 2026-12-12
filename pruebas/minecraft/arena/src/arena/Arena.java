@@ -542,6 +542,14 @@ public class Arena extends JavaPlugin implements Listener {
                 s.sendMessage("ok");
                 return;
             }
+            case "bloque": {   // arena bloque <jugador> x y z material [dato]: bloque en su mundo, como si lo hubiera puesto alguien
+                org.bukkit.block.Block bl = o.getWorld().getBlockAt(Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+                bl.setType(org.bukkit.Material.matchMaterial(a[5]));
+                if (a.length >= 7) bl.setData(Byte.parseByte(a[6]));
+                if (x instanceof Bedwars) ((Bedwars) x).colocado(bl);
+                s.sendMessage("ok");
+                return;
+            }
             case "empujar": {   // arena empujar <jugador> vx vy vz
                 o.setVelocity(new org.bukkit.util.Vector(Double.parseDouble(a[2]), Double.parseDouble(a[3]), Double.parseDouble(a[4])));
                 s.sendMessage("ok");
