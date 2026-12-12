@@ -1,0 +1,19 @@
+name: ArenaPrueba
+main: arena.Arena
+version: 1.0
+description: Campo de pruebas del bot de PilotoPC (Bedwars y Skywars al estilo de los servidores grandes)
+commands:
+  play:
+    description: Entrar a un minijuego (/play bedwars_eight_one, solo_normal...)
+  lobby:
+    aliases: [hub, leave]
+  party:
+    aliases: [p]
+  register:
+    aliases: [reg]
+  login:
+    aliases: [l]
+  arena:
+    description: Administración del campo de pruebas
+  shout:
+    description: Hablar a todos los de la partida
