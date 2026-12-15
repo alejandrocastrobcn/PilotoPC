@@ -481,6 +481,12 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public int despertar(java.util.List<com.pilotopc.movil.nucleo.Despertador.Tarjeta> tarjetas) {
+            android.net.Network n = Red.wifi(MainActivity.this);     // por la WiFi aunque no tenga Internet
+            return com.pilotopc.movil.nucleo.Despertador.enviar(tarjetas, n == null ? null : n::bindSocket);
+        }
+
+        @Override
         public String nombreMovil() {
             return App.nombreMovil(MainActivity.this);
         }
@@ -1001,6 +1007,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void reintentar() {
             if (puede("reintentar")) acciones.reintentar();
+        }
+
+        @JavascriptInterface
+        public void encender(String pc) {
+            if (puede("encender")) acciones.encender(pc);
         }
 
         @JavascriptInterface

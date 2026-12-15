@@ -65,7 +65,7 @@ public final class Acciones {
 
     public static final Set<String> DEL_LANZADOR = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "estado", "version", "vincular", "escanear", "buscarEnWifi", "vincularCodigo", "anadir", "conectar",
-            "reintentar", "verLista", "olvidar", "desbloquear", "actualizar")));
+            "reintentar", "verLista", "olvidar", "desbloquear", "actualizar", "encender")));
 
     public static final Set<String> DE_LA_INTERFAZ = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "config", "llaveRechazada", "cambiarPc", "olvidarEste", "pantallaCompleta", "mantenerEncendida",
@@ -127,6 +127,10 @@ public final class Acciones {
 
     public void reintentar() {
         c.reintentar();
+    }
+
+    public void encender(String pc) {
+        if (pc != null) c.encender(pc);
     }
 
     public void verLista() {

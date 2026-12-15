@@ -22,6 +22,8 @@ public final class PcGuardado {
     /** Por dónde se entró la última vez (base sin barra final) o null. */
     public String ultimaRuta;
     public long ultimoUso;
+    /** Sus tarjetas de red, para encenderlo cuando esté apagado (las da el PC 2.1+ al entrar). */
+    public List<Despertador.Tarjeta> encender = new ArrayList<>();
 
     public PcGuardado(String pc, String nombre, String token, String dispositivo, Cita cita, List<String> lan, String tun) {
         this.pc = pc;
@@ -41,6 +43,7 @@ public final class PcGuardado {
             if (cita != null) o.put("cita", cita.json());
             if (tun != null) o.put("tun", tun);
             if (ultimaRuta != null) o.put("ultimaRuta", ultimaRuta);
+            if (!encender.isEmpty()) o.put("encender", Despertador.Tarjeta.json(encender));
             return o;
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -57,6 +60,7 @@ public final class PcGuardado {
                 Cita.de(o.optJSONObject("cita")), Json.cadenas(o, "lan"), Json.cadena(o, "tun"));
         p.ultimaRuta = Json.cadena(o, "ultimaRuta");
         p.ultimoUso = o.optLong("ultimoUso", 0);
+        p.encender = Despertador.Tarjeta.lista(o.optJSONArray("encender"));
         return p;
     }
 
@@ -90,7 +94,7 @@ public final class PcGuardado {
     public JSONObject publico() {
         try {
             return new JSONObject().put("pc", pc).put("nombre", nombre).put("ultimoUso", ultimoUso)
-                    .put("internet", cita != null)
+                    .put("internet", cita != null).put("encender", !encender.isEmpty())
                     .put("ruta", ultimaRuta == null ? "" : Buscador.esInternet(ultimaRuta) ? "internet" : "wifi");
         } catch (JSONException e) {
             throw new IllegalStateException(e);

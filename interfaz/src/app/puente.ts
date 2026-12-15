@@ -8,6 +8,7 @@ export interface PcPublico {
   nombre: string;
   ultimoUso: number;          // ms
   internet: boolean;          // tiene cita: se le puede encontrar desde cualquier red
+  encender?: boolean;         // el móvil sabe encenderlo (Wake-on-LAN) desde la WiFi de casa
   ruta: '' | 'wifi' | 'internet';
 }
 
@@ -19,7 +20,7 @@ export interface Encontrado {
 
 export interface Estado {
   fase: Fase;
-  paso: '' | 'wifi' | 'internet';
+  paso: '' | 'wifi' | 'internet' | 'encendiendo';
   bloqueado: boolean;
   buscandoWifi: boolean;
   vinculando: string;
@@ -29,6 +30,8 @@ export interface Estado {
   error?: { codigo: string; texto: string };
   encontrados: Encontrado[];
   actualizacion?: { versionCode: number; versionName: string; url: string };
+  encendiendoDesde?: number;  // ms: se mandó el paquete mágico y se espera a que PilotoPC responda
+  encendiendoMs?: number;
 }
 
 export interface PuenteApp {
@@ -45,6 +48,7 @@ export interface PuenteApp {
   olvidar(pc: string): void;
   desbloquear(): void;
   actualizar?(): void;
+  encender?(pc: string): void;
   [k: string]: unknown;
 }
 

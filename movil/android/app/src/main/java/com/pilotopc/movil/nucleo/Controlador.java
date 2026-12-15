@@ -54,6 +54,11 @@ public final class Controlador {
         /** Los PC vinculados cambiaron (para el servicio de avisos). */
         void pcsCambiados(List<PcGuardado> pcs);
 
+        /** Mandar el paquete mágico por la WiFi (el teléfono ata el envío a la WiFi). Cuántos envíos salieron. */
+        default int despertar(List<Despertador.Tarjeta> tarjetas) {
+            return Despertador.enviar(tarjetas, null);
+        }
+
         void log(String texto);
     }
 
@@ -79,6 +84,9 @@ public final class Controlador {
     private boolean enPc;
     private boolean reconectando;
     private JSONObject actualizacion;
+    /** El PC que se está encendiendo (Wake-on-LAN) y desde cuándo: mientras, se reintenta entrar a menudo. */
+    private String encendiendo;
+    private long encendiendoDesde;
     /** Cada intención nueva (conectar, olvidar…) deja sin efecto lo que estuviera a medias. */
     private int gen;
     private ScheduledFuture<?> reintento;
@@ -88,6 +96,11 @@ public final class Controlador {
     public long msMejora = 60000;
     /** Primera espera entre intentos al perder el camino (luego el doble, hasta 30 s). */
     public long msEspera = 3000;
+    /** Cuánto se espera a que un PC recién encendido abra PilotoPC, y cada cuánto se mira entretanto. */
+    public long msEncendiendo = 180000;
+    public long msReintentoEncendiendo = 4000;
+    /** Cuándo se repite el paquete mágico (por si se perdió alguno). */
+    public long[] msRepetirPaquete = {6000, 20000};
     private static final java.util.Set<String> SIN_ARREGLO = new java.util.HashSet<>(java.util.Arrays.asList(
             "desvinculado", "remoto_off", "internet_off", "bloqueado"));
 
@@ -261,6 +274,7 @@ public final class Controlador {
     // ----------------------------------------------------------------------- conectar ----
     public synchronized void conectar(String pcId) {
         if (bloqueado) return;                                     // sin la huella, nada
+        if (pcId != null && !pcId.equals(encendiendo)) encendiendo = null;
         conectarYa(pcId);
     }
 
@@ -278,7 +292,7 @@ public final class Controlador {
         }
         actual = p;
         errorCodigo = errorTexto = null;
-        paso = plat.hayWifi() ? "wifi" : "internet";
+        paso = encendiendo(p) ? "encendiendo" : plat.hayWifi() ? "wifi" : "internet";
         ponerFase(BUSCANDO);
         fondo.schedule(() -> {                                     // tras un rato sin WiFi: «buscando por Internet»
             synchronized (this) {
@@ -300,6 +314,20 @@ public final class Controlador {
                 synchronized (this) {
                     if (g != gen) return;
                     guardar();                                     // lo aprendido por el camino (IP nueva…)
+                    if (encendiendo(p) && !f.codigo.equals("desvinculado") && !f.codigo.equals("bloqueado")) {
+                        if (System.currentTimeMillis() - encendiendoDesde < msEncendiendo) {
+                            errorCodigo = errorTexto = null;      // aún arrancando: no es un error todavía
+                            paso = "encendiendo";
+                            ponerFase(BUSCANDO);
+                            reintento = fondo.schedule(() -> reintentarEncendiendo(g), msReintentoEncendiendo, TimeUnit.MILLISECONDS);
+                            return;
+                        }
+                        encendiendo = null;
+                        error(ERROR, "no_enciende", "No ha respondido. Comprueba que el PC tiene cable de red, que lo "
+                                + "activaste en la BIOS y que Windows entra solo al arrancar (en el PC: Dispositivos › "
+                                + "Encender el PC desde el móvil).");
+                        return;
+                    }
                     error(ERROR, f.codigo, f.getMessage());
                     if (!f.codigo.equals("desvinculado") && !f.codigo.equals("bloqueado")) {
                         reintento = fondo.schedule(() -> reintentarSiSigue(g), msReintento, TimeUnit.MILLISECONDS);
@@ -307,6 +335,52 @@ public final class Controlador {
                 }
             }
         });
+    }
+
+    private synchronized void reintentarEncendiendo(int g) {
+        if (g == gen && fase.equals(BUSCANDO) && actual != null && encendiendo(actual) && !bloqueado) conectarYa(actual.pc);
+    }
+
+    private boolean encendiendo(PcGuardado p) {
+        return p != null && p.pc.equals(encendiendo);
+    }
+
+    // ----------------------------------------------------------------------- encender ----
+    /** Encender un PC apagado (Wake-on-LAN) desde la WiFi de casa y entrar en cuanto PilotoPC responda. */
+    public synchronized void encender(String pcId) {
+        if (bloqueado) return;                                     // sin la huella, nada
+        PcGuardado p = buscar(pcId);
+        if (p == null) return;
+        cancelarTemporizadores();
+        ++gen;
+        actual = p;
+        ruta = null;
+        enPc = false;
+        encendiendo = null;
+        if (p.encender.isEmpty()) {
+            error(ERROR, "sin_encender", "Este móvil aún no sabe encender «" + p.nombre + "». Entra una vez con el PC "
+                    + "encendido (PilotoPC 2.1 o más nuevo) y así lo aprende.");
+            return;
+        }
+        if (!plat.hayWifi()) {
+            error(ERROR, "encender_wifi", "Conecta el móvil a la WiFi de casa: el PC solo se puede encender desde su "
+                    + "misma red.");
+            return;
+        }
+        encendiendo = p.pc;
+        encendiendoDesde = System.currentTimeMillis();
+        List<Despertador.Tarjeta> t = new ArrayList<>(p.encender);
+        fondo.execute(() -> despertar(p, t));
+        for (long ms : msRepetirPaquete) fondo.schedule(() -> despertar(p, t), ms, TimeUnit.MILLISECONDS);
+        conectarYa(p.pc);
+    }
+
+    private void despertar(PcGuardado p, List<Despertador.Tarjeta> t) {
+        synchronized (this) {
+            if (!encendiendo(p)) return;
+        }
+        int n = plat.despertar(t);
+        plat.log("Encender «" + p.nombre + "»: " + n + " paquetes mágicos");
     }
 
     private synchronized void reintentarSiSigue(int g) {
@@ -332,6 +406,7 @@ public final class Controlador {
         ++gen;
         cancelarTemporizadores();
         enPc = false;
+        encendiendo = null;
         errorCodigo = errorTexto = null;
         ponerFase(pcs.isEmpty() ? VINCULAR : LISTA);
     }
@@ -359,6 +434,8 @@ public final class Controlador {
     }
 
     private void aplicarRuta(PcGuardado p, Buscador.Ruta r) {
+        if (encendiendo(p)) plat.log("«" + p.nombre + "» encendido en " + (System.currentTimeMillis() - encendiendoDesde) / 1000 + " s");
+        encendiendo = null;
         actual = p;
         ruta = r;
         p.ultimoUso = System.currentTimeMillis();
@@ -522,7 +599,11 @@ public final class Controlador {
                     }
                     String tun = Json.cadena(d, "tun");
                     if (tun != null) p.tun = Vinculo.sinBarra(tun);
+                    List<Despertador.Tarjeta> enc = Despertador.Tarjeta.lista(d.optJSONArray("encender"));
+                    boolean aprende = p.encender.isEmpty() != enc.isEmpty();
+                    if (!enc.isEmpty()) p.encender = enc;     // un PC antiguo no las manda: conservar las que hubiera
                     guardar();
+                    if (aprende && g == gen) emitir();
                     if (cambia) plat.pcsCambiados(Collections.unmodifiableList(new ArrayList<>(pcs)));
                 }
             }
@@ -587,6 +668,7 @@ public final class Controlador {
             if (actual != null) o.put("actual", actual.publico());
             if (ruta != null) o.put("ruta", ruta.internet ? "internet" : "wifi");
             if (errorCodigo != null) o.put("error", new JSONObject().put("codigo", errorCodigo).put("texto", errorTexto));
+            if (encendiendo(actual)) o.put("encendiendoDesde", encendiendoDesde).put("encendiendoMs", msEncendiendo);
             JSONArray e = new JSONArray();
             for (Descubridor.Pc x : encontrados) e.put(new JSONObject().put("base", x.base()).put("nombre", x.nombre).put("pc", x.id));
             o.put("encontrados", e);

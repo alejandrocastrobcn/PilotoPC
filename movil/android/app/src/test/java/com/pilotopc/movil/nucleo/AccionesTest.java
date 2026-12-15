@@ -126,6 +126,7 @@ public class AccionesTest {
             assertTrue(ruta, Acciones.permitido("olvidar", ruta));
             assertTrue(ruta, Acciones.permitido("conectar", ruta));
             assertTrue(ruta, Acciones.permitido("desbloquear", ruta));
+            assertTrue(ruta, Acciones.permitido("encender", ruta));
             assertFalse(ruta, Acciones.permitido("config", ruta));
             assertFalse(ruta, Acciones.permitido("descargar", ruta));
             assertFalse(ruta, Acciones.permitido("leerPortapapeles", ruta));
@@ -142,6 +143,7 @@ public class AccionesTest {
             assertFalse(ruta, Acciones.permitido("anadir", ruta));
             assertFalse(ruta, Acciones.permitido("estado", ruta));
             assertFalse(ruta, Acciones.permitido("desbloquear", ruta));
+            assertFalse(ruta, Acciones.permitido("encender", ruta));   // la página del PC no manda paquetes a la red
             assertTrue(ruta, Acciones.permitido("config", ruta));
             assertTrue(ruta, Acciones.permitido("olvidarEste", ruta));
             assertTrue(ruta, Acciones.permitido("cambiarPc", ruta));

@@ -108,6 +108,10 @@ class Servidor:
         self._error: Exception | None = None
         self._limites: dict[str, list[float]] = {}
         self._enganchar_nucleo()
+        from ..encender import Encendido
+        from ..espacio import carpeta_temporal
+        self.encendido = Encendido(carpeta_temporal,   # encender el PC desde el móvil (Wake-on-LAN)
+                                   se_abre=lambda: nucleo.cfg.get("general", {}).get("iniciar_con_windows", True))
         from ..tunel import Tunel
         self.tunel = Tunel(self)
         self.extras["tunel"] = self.tunel

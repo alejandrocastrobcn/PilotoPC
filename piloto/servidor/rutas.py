@@ -11,7 +11,7 @@ import time
 
 from aiohttp import web
 
-from .. import VERSION, tareas
+from .. import VERSION, encender as encendido, tareas
 from ..config import CARPETA_REGISTROS, CARPETA_RESULTADOS
 from ..nucleo import MODOS
 from ..util import a_entero, a_float
@@ -455,7 +455,34 @@ async def movil_cita(request):
         return _error("Solo para la app del móvil.", 403)
     tunel = s.extras.get("tunel")
     datos = tunel.datos_qr() if tunel else {"tun": None, "cita": None}
-    return _json({"pc": {"id": s.pc["id"], "nombre": socket.gethostname()}, "lan": s.urls_lan(), **datos})
+    try:   # para que el móvil pueda encender el PC cuando esté apagado (app 2.1+)
+        encender = encendido.para_movil()
+    except Exception:
+        encender = []
+    return _json({"pc": {"id": s.pc["id"], "nombre": socket.gethostname()}, "lan": s.urls_lan(), "encender": encender,
+                  **datos})
+
+
+async def encender_estado(request):
+    """Encender el PC desde el móvil: la tarjeta de red, cómo está Windows y qué falta."""
+    s = _srv(request)
+    if request["quien"]["tipo"] == "navegador":
+        return _error("Solo desde el PC o desde un móvil vinculado.", 403)
+    return _json(await s.en_hilo(s.encendido.estado, request.query.get("fresco") == "1"))
+
+
+async def encender_preparar(request):
+    """Prepara Windows (tarjeta de red + Inicio rápido). Pide permiso de administrador en la pantalla del PC."""
+    s = _srv(request)
+    if not _es_local(request):
+        return _error("Hazlo desde el propio PC: Windows pide permiso de administrador en su pantalla.", 403,
+                      codigo="solo_pc")
+    if s.encendido.preparando:
+        return _error("Ya lo estoy preparando: acepta el permiso de Windows.", 409)
+    r = await s.en_hilo(s.encendido.preparar)
+    if r.get("ok"):
+        s.nucleo.log("🔌 Windows preparado para encender el PC desde el móvil.")
+    return _json(r, 200 if r.get("ok") or r.get("cancelado") else 500)
 
 
 async def tunel_reiniciar(request):
@@ -608,6 +635,8 @@ def registrar(app: web.Application):
     r.add_get("/api/seguridad", seguridad)
     r.add_post("/api/tunel/reiniciar", tunel_reiniciar)
     r.add_get("/api/movil/cita", movil_cita)
+    r.add_get("/api/encender", encender_estado)
+    r.add_post("/api/encender/preparar", encender_preparar)
     r.add_post("/api/lanzador", lanzador)
     r.add_get("/api/sesion", sesion)
     r.add_post("/api/sesion/pin", sesion_pin)

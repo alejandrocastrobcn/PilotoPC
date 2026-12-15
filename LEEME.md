@@ -17,6 +17,13 @@ Tiene tres modos y un control remoto:
 | ⛏️ **Minecraft** | Un **bot entra en tu mundo** y obedece: recoge madera, craftea, te sigue, ataca, te da cosas… También puedes darle órdenes **escribiendo en el chat del juego** | Recibe el estado del juego (inventario, bloques, criaturas cerca) |
 | 📱 **Móvil y otro PC** | Desde la app de Android (o el navegador de otro ordenador), **desde cualquier red**: órdenes (también por voz), ver y manejar la pantalla, archivos, portapapeles, avisos… | App con huella, o el navegador |
 
+### Novedades de la 2.1.1
+
+- **Enciende el PC desde el móvil**: con el PC apagado, abre la app en la WiFi de casa y toca el botón de encender
+  junto a tu PC. Hace falta preparar el PC una vez (cable de red, un botón en Dispositivos y una opción de la BIOS) y
+  la app del móvil 2.1.0, que tu PC te ofrecerá al abrirla. Ver
+  [Encender el PC desde el móvil](#encender-el-pc-desde-el-móvil).
+
 ### Novedades de la 2.1 (versión de prueba)
 
 - **Modo Jugador de Minecraft**: el bot **juega solo a Bedwars**, partida tras partida, en tu servidor, en
@@ -208,6 +215,30 @@ Qué puedes hacer desde la app:
 - **Avisos** en el móvil aunque la app esté cerrada: tarea terminada o fallida, dispositivo nuevo, alguien viendo tu
   pantalla… (cifrados de punta a punta; se eligen en Ajustes › Avisos y voz).
 - Varios PC: la app los recuerda y cambias de uno a otro.
+- **Encender el PC** cuando está apagado, desde la WiFi de casa (ver abajo).
+
+### Encender el PC desde el móvil
+
+Con el PC **apagado**, el móvil le manda una señal por la WiFi de casa (*Wake-on-LAN*) y la tarjeta de red lo
+enciende. PilotoPC se abre solo al arrancar y la app entra en cuanto está listo (suele tardar de 30 segundos a 2 minutos).
+
+Prepáralo una vez:
+
+1. **Cable de red** del PC al router. Por WiFi, con el PC apagado, casi nunca funciona.
+2. En el PC: **Dispositivos › Encender el PC desde el móvil**. Te dice qué falta. Pulsa **Preparar Windows** y acepta
+   el permiso de administrador: activa el encendido por red de la tarjeta y quita el *Inicio rápido* de Windows (con
+   él, «Apagar» deja el PC medio dormido y la tarjeta no lo despierta).
+3. **BIOS** (una vez, a mano): activa *Wake on LAN* (o *Power On By PCI-E*, *Resume by PCI-E Device*…) y desactiva
+   *ErP* / *Deep Sleep*. En la misma pantalla pulsa **Cómo** para ver los pasos según la marca.
+4. **Contraseña al arrancar**: PilotoPC se abre al entrar en tu cuenta. Si Windows te pide contraseña o PIN al
+   encender, el PC arrancará pero el móvil no podrá entrar hasta que alguien la ponga. Para que entre solo, usa
+   *Autologon* de Microsoft (en la misma pantalla, **Cómo**). Ojo: así cualquiera que encienda el PC entra en tu cuenta.
+5. Abre la app del móvil (2.1.0 o más nueva) una vez **con el PC encendido**: así aprende a encenderlo.
+
+Para usarlo: apaga el PC (*Inicio › Apagar*). En la app, en la lista de tus PC, toca el botón de encender (⏻) junto
+al PC, o *⋯ › Encender*. Si el PC no responde al entrar, la app también te ofrece **Encender**.
+
+Funciona con el móvil **en la WiFi de casa**. Desde fuera no: con el PC apagado no hay nadie en casa que reciba la señal.
 
 **¿Tenías la app 1.x?** Cuando tu PC se actualice a la 2.0, la app vieja te dirá *Tu PC ya tiene PilotoPC 2.0*:
 pulsa **Descargar la app**, instálala encima y vincúlala con el QR (una vez).

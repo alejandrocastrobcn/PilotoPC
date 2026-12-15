@@ -6,6 +6,8 @@ App nativa mínima (Java, sin librerías externas, ~80 KB):
   direcciones de la red en el puerto 8765 (`/api/hola`). Recuerda el PC y, si cambia de IP, lo encuentra por su nombre.
 - **Muestra el panel** que sirve el propio PC (`piloto/web/index.html`) en un WebView. Así casi todas las mejoras
   llegan solas con las actualizaciones del PC, sin reinstalar la app.
+- **Enciende el PC** apagado (Wake-on-LAN): el PC le pasa sus tarjetas de red en `/api/movil/cita` (`encender`) y la
+  app manda el paquete mágico por la WiFi (`nucleo/Despertador.java`, puertos 9 y 7) y entra en cuanto responde.
 - **Avisa de versiones nuevas de la app**: el PC anuncia `movil/version.json` en `/api/hola` y sirve `PilotoPC.apk` en
   `/app.apk`.
 

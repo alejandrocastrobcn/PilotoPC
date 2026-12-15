@@ -39,6 +39,23 @@ final class Red {
         return false;
     }
 
+    /** La red WiFi (o cable) del móvil, para mandar por ella aunque no tenga Internet; null si no hay. */
+    @SuppressWarnings("deprecation")
+    static Network wifi(Context c) {
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return null;
+        try {
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return n;
+            }
+        } catch (RuntimeException e) {
+            Log.w(App.LOG, "Red", e);
+        }
+        return null;
+    }
+
     void empezar() {
         if (cm == null || cb != null) return;
         cb = new ConnectivityManager.NetworkCallback() {

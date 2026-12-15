@@ -5,7 +5,7 @@
   import type { Component } from 'svelte';
   import {
     ArrowDownToLine, ChevronLeft, ChevronRight, Ellipsis, FingerprintPattern, Globe, Keyboard, LoaderCircle,
-    Lock, Monitor, MonitorOff, Plus, PowerOff, RefreshCw, ScanQrCode, ShieldAlert, Smartphone, Trash2,
+    Lock, Monitor, MonitorOff, Plus, Power, PowerOff, RefreshCw, ScanQrCode, ShieldAlert, Smartphone, Trash2,
     TriangleAlert, Unlink, Wifi, WifiOff,
   } from '@lucide/svelte';
   import Logo from '../lib/Logo.svelte';
@@ -56,6 +56,24 @@
   };
 
   const nombreActual = $derived(estado.actual?.nombre ?? 'tu PC');
+
+  // Encender (Wake-on-LAN): reloj mientras el PC arranca
+  const encendiendo = $derived(estado.fase === 'buscando' && estado.paso === 'encendiendo' && !!estado.encendiendoDesde);
+  let ahora = $state(Date.now());
+  $effect(() => {
+    if (!encendiendo) return;
+    ahora = Date.now();
+    const t = setInterval(() => (ahora = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+  const segundosEncendiendo = $derived(encendiendo ? Math.max(0, Math.floor((ahora - (estado.encendiendoDesde ?? ahora)) / 1000)) : 0);
+  const avanceEncendiendo = $derived(encendiendo ? Math.min(1, (segundosEncendiendo * 1000) / (estado.encendiendoMs || 180000)) : 0);
+  function reloj(s: number) {
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  /** Errores en los que encender el PC puede ser la solución (no responde, no está…). */
+  const ENCENDER_AYUDA = new Set(['no_responde', 'no_encontrado', 'sin_internet', 'otro', 'no_enciende']);
+  const puedeEncender = $derived(!!estado.actual?.encender && ENCENDER_AYUDA.has(estado.error?.codigo ?? ''));
   const errorVincular = $derived(
     (estado.fase === 'vincular' || estado.fase === 'manual') && estado.error ? estado.error.texto : null,
   );
@@ -112,6 +130,9 @@
     no_encontrado: { titulo: (n) => `No encuentro «${n}»`, icono: MonitorOff, solo: true },
     no_responde: { titulo: (n) => `«${n}» no responde`, icono: MonitorOff, solo: true },
     bloqueado: { titulo: () => 'Demasiados intentos', icono: ShieldAlert, solo: false },
+    encender_wifi: { titulo: () => 'Conéctate a la WiFi de casa', icono: WifiOff, solo: false },
+    sin_encender: { titulo: (n) => `Aún no sé encender «${n}»`, icono: Power, solo: false },
+    no_enciende: { titulo: (n) => `«${n}» no se ha encendido`, icono: PowerOff, solo: false },
     otro: { titulo: () => 'No se pudo entrar', icono: TriangleAlert, solo: true },
   };
   const infoError = $derived(ERRORES[estado.error?.codigo ?? 'otro'] ?? ERRORES.otro);
@@ -252,6 +273,9 @@
               {#if p.internet}<span class="insignia" title="Se puede entrar desde cualquier red"><Globe size={13} /></span>{/if}
               <ChevronRight size={18} class="flecha" />
             </button>
+            {#if p.encender}
+              <button class="pc-menu" onclick={() => llamar('encender', p.pc)} aria-label="Encender «{p.nombre}»" title="Encender"><Power size={18} /></button>
+            {/if}
             <button class="pc-menu" onclick={() => abrirMenu(p)} aria-label="Opciones de «{p.nombre}»"><Ellipsis size={18} /></button>
           </div>
         {/each}
@@ -260,6 +284,23 @@
       <div class="pie">
         <Boton variante="secundario" tam="l" ancho icono={Plus} onclick={() => llamar('anadir')}>Añadir otro PC</Boton>
         {#if version}<span class="terciario diminuto version">PilotoPC {version}</span>{/if}
+      </div>
+    </main>
+
+  {:else if encendiendo}
+    <main class="centro" aria-live="polite">
+      <div class="radar encendiendo" aria-hidden="true">
+        <span class="onda"></span><span class="onda"></span><span class="onda"></span>
+        <span class="baldosa grande"><Power size={38} strokeWidth={1.7} /></span>
+      </div>
+      <h1>Encendiendo «{nombreActual}»</h1>
+      <p class="secundario">Suele tardar entre 30 segundos y 2 minutos. Entro en cuanto PilotoPC se abra.</p>
+      <div class="espera-encender">
+        <span class="barra-encender"><span style="width: {Math.round(avanceEncendiendo * 100)}%"></span></span>
+        <span class="terciario diminuto numeros">{reloj(segundosEncendiendo)}</span>
+      </div>
+      <div class="pie">
+        <Boton variante="fantasma" onclick={() => llamar('verLista')}>Cancelar</Boton>
       </div>
     </main>
 
@@ -299,8 +340,18 @@
           {#if estado.actual}
             <Boton variante="fantasma" ancho icono={Trash2} onclick={() => estado.actual && llamar('olvidar', estado.actual.pc)}>Olvidar «{estado.actual.nombre}»</Boton>
           {/if}
+        {:else if estado.error?.codigo === 'sin_encender' || estado.error?.codigo === 'encender_wifi'}
+          <Boton variante="primario" tam="l" ancho icono={RefreshCw} onclick={() => estado.actual && (estado.error?.codigo === 'encender_wifi' ? llamar('encender', estado.actual.pc) : llamar('conectar', estado.actual.pc))}>
+            {estado.error?.codigo === 'encender_wifi' ? 'Ya estoy en la WiFi' : 'Entrar'}
+          </Boton>
+          <Boton variante="fantasma" ancho icono={Monitor} onclick={() => llamar('verLista')}>Tus PC</Boton>
         {:else}
-          <Boton variante="primario" tam="l" ancho icono={RefreshCw} onclick={() => llamar('reintentar')}>Reintentar</Boton>
+          {#if puedeEncender && estado.actual}
+            <Boton variante="primario" tam="l" ancho icono={Power} onclick={() => estado.actual && llamar('encender', estado.actual.pc)}>
+              {estado.error?.codigo === 'no_enciende' ? 'Probar otra vez' : `Encender «${nombreActual}»`}
+            </Boton>
+          {/if}
+          <Boton variante={puedeEncender ? 'secundario' : 'primario'} tam="l" ancho icono={RefreshCw} onclick={() => llamar('reintentar')}>Reintentar</Boton>
           {#if estado.pcs.length > 1}
             <Boton variante="fantasma" ancho icono={Monitor} onclick={() => llamar('verLista')}>Otro PC</Boton>
           {:else}
@@ -322,6 +373,11 @@
       <button class="opcion" onclick={() => { const p = menuPc; cerrarMenu(); if (p) llamar('conectar', p.pc); }}>
         <Monitor size={18} /> Entrar
       </button>
+      {#if menuPc.encender}
+        <button class="opcion" onclick={() => { const p = menuPc; cerrarMenu(); if (p) llamar('encender', p.pc); }}>
+          <Power size={18} /> Encender
+        </button>
+      {/if}
       <button class="opcion peligro" class:confirmar onclick={olvidar}>
         <Trash2 size={18} /> {confirmar ? 'Pulsa otra vez para olvidarlo' : 'Olvidar este PC'}
       </button>
@@ -458,6 +514,12 @@
   .paso.hecho { color: var(--texto-2); text-decoration: line-through; text-decoration-color: var(--texto-3); }
   .raya { width: 22px; height: 1.5px; background: var(--borde-2); }
 
+  .radar.encendiendo .onda { border-color: rgba(52, 211, 153, 0.6); }
+  .radar.encendiendo .baldosa { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); box-shadow: 0 0 40px -10px rgba(52, 211, 153, 0.6); }
+  .espera-encender { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 280px; margin-top: 6px; }
+  .barra-encender { flex: 1; height: 4px; border-radius: 4px; background: var(--superficie-3); overflow: hidden; }
+  .barra-encender span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--acento), var(--ok));
+    transition: width 1s linear; }
   .anillo { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 28px; margin-bottom: 6px;
     background: var(--acento-suave); color: var(--acento); box-shadow: 0 0 50px -10px rgba(34, 211, 238, 0.5); }
   .anillo.apagado { background: var(--superficie-3); color: var(--texto-2); box-shadow: none; }
@@ -495,6 +557,7 @@
   .nota { padding: 0 10px 6px; }
 
   .seguro { display: flex; justify-content: center; align-items: center; gap: 6px; padding-top: 14px; }
+  .pc-menu + .pc-menu { border-left: 1px solid var(--borde); }
   .app[data-fase='buscando'] .seguro, .app[data-fase='conectado'] .seguro, .app[data-fase='vinculando'] .seguro { visibility: hidden; }
 
   @media (min-width: 640px) {

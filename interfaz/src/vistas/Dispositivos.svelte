@@ -11,6 +11,7 @@
   import Tarjeta from '../lib/ui/Tarjeta.svelte';
   import AbrirEnOtro from './dispositivos/AbrirEnOtro.svelte';
   import Actividad from './dispositivos/Actividad.svelte';
+  import Encender from './dispositivos/Encender.svelte';
 
   const remoto = $derived(!!tienda.sistema?.remoto);
   const tunel = $derived(tienda.sistema?.tunel);
@@ -278,6 +279,10 @@
       <p class="terciario pequeno">Aún no has vinculado ninguno.{remoto ? '' : ' Enciende el acceso desde el móvil para empezar.'}</p>
     {/if}
   </Tarjeta>
+
+  {#if remoto && (tienda.esLocal || esMovil)}
+    <Encender />
+  {/if}
 
   {#if puedeVincular && remoto}
     <Actividad />
