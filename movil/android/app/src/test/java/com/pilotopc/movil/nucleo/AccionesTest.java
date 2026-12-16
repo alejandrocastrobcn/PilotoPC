@@ -101,6 +101,26 @@ public class AccionesTest {
         public int versionCode() {
             return 20000;
         }
+
+        public String espejoEstado() {
+            return "{\"fase\":\"\"}";
+        }
+
+        public void espejoEmpezar() {
+            hecho.add("espejoEmpezar");
+        }
+
+        public void espejoParar() {
+            hecho.add("espejoParar");
+        }
+
+        public void espejoAccesibilidad() {
+            hecho.add("espejoAccesibilidad");
+        }
+
+        public void espejoInfoApp() {
+            hecho.add("espejoInfoApp");
+        }
     }
 
     private Pasarela pasarela;
@@ -148,7 +168,31 @@ public class AccionesTest {
             assertTrue(ruta, Acciones.permitido("olvidarEste", ruta));
             assertTrue(ruta, Acciones.permitido("cambiarPc", ruta));
             assertTrue(ruta, Acciones.permitido("descargar", ruta));
+            // compartir la pantalla con el PC: la interfaz del PC lo pide, Android pregunta siempre
+            assertTrue(ruta, Acciones.permitido("espejoEstado", ruta));
+            assertTrue(ruta, Acciones.permitido("espejoEmpezar", ruta));
+            assertTrue(ruta, Acciones.permitido("espejoParar", ruta));
+            assertTrue(ruta, Acciones.permitido("espejoAccesibilidad", ruta));
+            assertTrue(ruta, Acciones.permitido("espejoInfoApp", ruta));
         }
+    }
+
+    @Test
+    public void elLanzadorNoCompartePantalla() {
+        for (String ruta : new String[]{"/_app", "/_app/", "/_app/index.html"}) {
+            assertFalse(ruta, Acciones.permitido("espejoEmpezar", ruta));
+            assertFalse(ruta, Acciones.permitido("espejoEstado", ruta));
+        }
+    }
+
+    @Test
+    public void espejoLlegaAlTelefono() {
+        assertEquals("{\"fase\":\"\"}", a.espejoEstado());
+        a.espejoEmpezar();
+        a.espejoAccesibilidad();
+        a.espejoInfoApp();
+        a.espejoParar();
+        assertEquals("[espejoEmpezar, espejoAccesibilidad, espejoInfoApp, espejoParar]", nativo.hecho.toString());
     }
 
     @Test

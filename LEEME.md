@@ -15,7 +15,15 @@ Tiene tres modos y un control remoto:
 | 🌐 **Navegador** | Abre webs, hace clic, escribe, rellena formularios, copia datos | Lee la página como una lista de botones y campos (rápido y fiable) |
 | 🖥️ **Escritorio** | Usa cualquier programa con ratón y teclado | Mira capturas de pantalla (necesita un modelo con visión) |
 | ⛏️ **Minecraft** | Un **bot entra en tu mundo** y obedece: recoge madera, craftea, te sigue, ataca, te da cosas… También puedes darle órdenes **escribiendo en el chat del juego** | Recibe el estado del juego (inventario, bloques, criaturas cerca) |
-| 📱 **Móvil y otro PC** | Desde la app de Android (o el navegador de otro ordenador), **desde cualquier red**: órdenes (también por voz), ver y manejar la pantalla, archivos, portapapeles, avisos… | App con huella, o el navegador |
+| 📱 **Móvil y otro PC** | Desde la app de Android (o el navegador de otro ordenador), **desde cualquier red**: órdenes (también por voz), ver y manejar la pantalla, archivos, portapapeles, avisos… Y al revés: **manejar el móvil desde el PC** | App con huella, o el navegador |
+
+### Novedades de la 2.2.0
+
+- **Maneja el móvil desde el PC**: en la nueva sección **Móvil** del PC ves la pantalla del teléfono en directo y lo
+  usas con el ratón y el teclado: clic para tocar, arrastrar para deslizar, rueda para desplazar, Ctrl + rueda para
+  hacer zoom, y lo que escribes en el PC aparece en el móvil (con tildes, ñ y Ctrl+V). Botones de Atrás, Inicio,
+  Apps recientes, volumen, bloquear, captura… Funciona por la WiFi y desde fuera de casa. Necesita la app del móvil
+  **2.2.0**, que tu PC te ofrecerá al abrirla. Ver [Manejar el móvil desde el PC](#manejar-el-móvil-desde-el-pc).
 
 ### Novedades de la 2.1.1
 
@@ -243,6 +251,59 @@ Funciona con el móvil **en la WiFi de casa**. Desde fuera no: con el PC apagado
 **¿Tenías la app 1.x?** Cuando tu PC se actualice a la 2.0, la app vieja te dirá *Tu PC ya tiene PilotoPC 2.0*:
 pulsa **Descargar la app**, instálala encima y vincúlala con el QR (una vez).
 
+### Manejar el móvil desde el PC
+
+Al revés que la pantalla remota: en el PC ves el **móvil** y lo usas con el ratón y el teclado. Va por la misma
+conexión que la app (WiFi de casa o desde fuera), sin cables ni programas extra.
+
+Prepáralo una vez:
+
+1. Instala la app del móvil **2.2.0 o más nueva** (al abrirla, tu PC te la ofrece) y que esté vinculada con el PC.
+2. **Deja que el PC toque** (sin esto solo puedes mirar y subir o bajar el volumen). En el móvil:
+   *Ajustes › Accesibilidad › Apps instaladas* (o *Servicios instalados*) › **PilotoPC · manejar desde el PC** ›
+   Activar. La propia app te lleva ahí con el botón **Abrir Accesibilidad**.
+   - **Android 13 o más nuevo**: si sale *Ajuste restringido* y no te deja activarlo, ve a *Ajustes › Aplicaciones ›
+     PilotoPC*, toca **⋮** (arriba a la derecha) › **Permitir ajustes restringidos**, confirma con tu huella o PIN y
+     vuelve a activarlo. Pasa con todas las apps instaladas fuera de Google Play; la app tiene un botón **Abrir
+     información de la app** que te deja en esa pantalla.
+
+Para usarlo:
+
+1. En el PC abre **Móvil** (en la barra de la izquierda) y elige tu teléfono.
+2. Al móvil le llega un aviso: tócalo, o con la app abierta pulsa **Permitir**. También puedes empezar tú desde el
+   móvil: *Más › Compartir pantalla con el PC*.
+3. Android pregunta si quieres compartir la pantalla: acepta (**Toda la pantalla**, si te deja elegir). Lo pregunta
+   cada vez, por seguridad.
+4. Ya está: en el PC ves el móvil y lo manejas.
+
+| En el PC | En el móvil |
+|---|---|
+| Clic | Tocar |
+| Mantener pulsado | Pulsación larga |
+| Arrastrar | Deslizar |
+| Rueda del ratón | Desplazar arriba / abajo |
+| Ctrl + rueda | Zoom (pellizcar) |
+| Clic derecho · Esc | Atrás |
+| Clic con la rueda | Inicio |
+| Escribir | Escribe en el campo que esté tocado (con tildes, ñ y emojis) |
+| Ctrl+V | Pega en el móvil lo que tienes copiado en el PC |
+| Ctrl+C · Ctrl+X · Ctrl+A | Copiar, cortar y seleccionar todo en el móvil |
+
+A la derecha tienes *Notificaciones*, *Ajustes rápidos*, volumen, *Encender pantalla*, *Bloquear*, *Captura en el
+móvil* y *Apagar*. Arriba: calidad (*Auto*, *Alta*, *Media*, *Baja*), un botón para escribir textos largos, guardar
+una captura en el PC y **dejar de compartir**.
+
+Para cortar: **Dejar de compartir** en el PC, o en el móvil desde la notificación de PilotoPC o el botón de la app.
+Mientras compartes, Android enseña su aviso de pantalla compartida.
+
+Si algo no va:
+
+- **«Solo mirar»** (sale una banda arriba): falta el paso 2 de la preparación. El botón de la banda lo abre en el móvil.
+- **No llega el aviso al móvil**: abre la app PilotoPC en el móvil; el PC lo vuelve a pedir solo.
+- **Se ve negro**: algunas apps (bancos, vídeo de pago) no dejan que se vea su pantalla. Es normal.
+- **Algunos móviles cortan apps en segundo plano** (Xiaomi, Huawei, Samsung…): en *Ajustes › Aplicaciones ›
+  PilotoPC › Batería*, elige *Sin restricciones*.
+
 ### Desde el navegador de otro ordenador
 
 1. En el otro ordenador abre **https://alejandrocastrobcn.github.io/PilotoPC/** (sale un QR).
@@ -258,6 +319,9 @@ iPhone no tiene app: puede entrar como «otro ordenador».
 - Solo entra lo que **tú vinculas** (QR o código de un solo uso, caduca a los 5 minutos). Cada dispositivo tiene su
   propia llave: en Dispositivos ves cuáles hay, cuándo se conectaron, y puedes **desvincular** uno o todos.
 - La app guarda las llaves cifradas en el móvil y pide la huella al abrirla (y si la dejas un minuto en segundo plano).
+- **Manejar el móvil desde el PC** solo empieza cuando **tú lo aceptas en el móvil** (Android lo pregunta cada vez) y lo
+  cortas cuando quieras. Solo lo puede pedir un PC vinculado a ese móvil, y la imagen va directa del móvil a tu PC: no
+  se guarda en ningún sitio.
 - Por Internet todo va cifrado (HTTPS). La dirección del túnel se publica cifrada; nadie puede leerla sin tu QR.
 - 20 intentos fallidos en 10 minutos desde un sitio → bloqueado 15 minutos. Lo ves en Dispositivos › Actividad.
 - En Ajustes › *Acceso remoto* y › *Archivos y portapapeles* decides qué se permite (ver la pantalla, controlar,

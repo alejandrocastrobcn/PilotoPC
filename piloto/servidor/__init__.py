@@ -239,6 +239,8 @@ class Servidor:
             (self.extras.get("pantalla") or Pantalla(self)).registrar(app)
         except Exception as e:  # noqa: BLE001  (p. ej. falta numpy/av: todo lo demás sigue funcionando)
             self.nucleo.log(f"⚠ La pantalla remota no está disponible: {e}", "aviso")
+        from ..espejo import Espejo
+        (self.extras.get("espejo") or Espejo(self)).registrar(app)
         app.router.add_get("/app.apk", self._apk)
         app.router.add_get("/PilotoPC.apk", self._apk)
         app.router.add_route("*", "/api/{resto:.*}", self._no_existe)
@@ -556,6 +558,7 @@ class Servidor:
         cliente.tarea = asyncio.ensure_future(cliente.escribir())
         self.clientes.add(cliente)
         self.emitir({"t": "conexiones", "n": len(self.clientes)})
+        self._avisar_cliente(q, True)
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -571,7 +574,16 @@ class Servidor:
             if cliente.tarea:
                 cliente.tarea.cancel()
             self.emitir({"t": "conexiones", "n": len(self.clientes)})
+            self._avisar_cliente(q, False)
         return ws
+
+    def _avisar_cliente(self, quien: dict, entra: bool):
+        """Avisa a quien quiera saberlo (extras["al_cliente"]) de que una ventana o la app del móvil se abre o se cierra."""
+        for f in list(self.extras.get("al_cliente", [])):
+            try:
+                f(quien, entra)
+            except Exception as e:  # noqa: BLE001 - un oyente roto no tumba la conexión
+                self.nucleo.log(f"⚠️ Aviso de conexión: {e}")
 
     # -------------------------------------------------------------- utilidades ----
     def en_hilo(self, funcion, *args, **kw):

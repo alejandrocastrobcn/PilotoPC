@@ -463,6 +463,39 @@ async def movil_cita(request):
                   **datos})
 
 
+# ------------------------------------------------------------------- manejar el móvil ----
+def _espejo(request):
+    e = _srv(request).extras.get("espejo")
+    if e is None:
+        raise web.HTTPServiceUnavailable(text="sin espejo")
+    return e
+
+
+async def espejo_lista(request):
+    """Los móviles vinculados: cuál comparte su pantalla, cuál tiene la app abierta… (para la vista «Móvil»)."""
+    if request["quien"]["tipo"] == "movil":
+        return _error("Esto se maneja desde el PC.", 403)
+    return _json({"moviles": _espejo(request).lista()})
+
+
+async def espejo_pedir(request):
+    """Pedir a un móvil que comparta su pantalla (le llega a la app abierta o como aviso)."""
+    if request["quien"]["tipo"] == "movil":
+        return _error("Esto se maneja desde el PC.", 403)
+    d = await _cuerpo(request)
+    r = _espejo(request).pedir(str(d.get("movil") or ""), request["quien"])
+    return _json(r, 200 if r.get("ok") else 404)
+
+
+async def espejo_parar(request):
+    """«Dejar de compartir» desde el PC (o desde el propio móvil)."""
+    q = request["quien"]
+    d = await _cuerpo(request)
+    movil = q["id"] if q["tipo"] == "movil" else str(d.get("movil") or "")
+    ok = await _espejo(request).parar(movil)
+    return _json({"ok": ok})
+
+
 async def encender_estado(request):
     """Encender el PC desde el móvil: la tarjeta de red, cómo está Windows y qué falta."""
     s = _srv(request)
@@ -635,6 +668,9 @@ def registrar(app: web.Application):
     r.add_get("/api/seguridad", seguridad)
     r.add_post("/api/tunel/reiniciar", tunel_reiniciar)
     r.add_get("/api/movil/cita", movil_cita)
+    r.add_get("/api/espejo", espejo_lista)
+    r.add_post("/api/espejo/pedir", espejo_pedir)
+    r.add_post("/api/espejo/parar", espejo_parar)
     r.add_get("/api/encender", encender_estado)
     r.add_post("/api/encender/preparar", encender_preparar)
     r.add_post("/api/lanzador", lanzador)

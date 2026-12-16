@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Manejar el móvil desde el PC: compartir la pantalla (Android pregunta cada vez) y que no se apague -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Instalar la versión nueva de la app que trae el PC -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 9 y anteriores: guardar las descargas en «Descargas» -->
@@ -110,6 +113,26 @@
             android:name=".SubidaServicio"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Manejar el móvil desde el PC: la pantalla va al PC mientras la persona lo deja -->
+        <service
+            android:name=".EspejoServicio"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Las «manos»: lo que se hace con el ratón y el teclado del PC, como toques en el móvil -->
+        <service
+            android:name=".ManosServicio"
+            android:exported="true"
+            android:label="@string/manos_nombre"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/manos" />
+        </service>
 
         <receiver
             android:name=".Arranque"

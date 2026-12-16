@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">PilotoPC</string>
     <string name="compartir">Enviar a mi PC</string>
+    <string name="manos_nombre">PilotoPC · manejar desde el PC</string>
+    <string name="manos_descripcion">Deja que tu PC toque, deslice y escriba en este móvil mientras le compartes la pantalla desde la app PilotoPC (tú lo empiezas y lo cortas cuando quieras; Android enseña un aviso mientras dura). No lee ni guarda lo que hay en tu pantalla: solo busca el campo de texto activo para escribir lo que tecleas en el PC.</string>
 </resources>

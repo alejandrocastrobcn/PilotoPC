@@ -61,6 +61,20 @@ public final class Acciones {
         String version();
 
         int versionCode();
+
+        /** «Manejar el móvil desde el PC»: {fase, detalle, pc, nombre, toques, android}. */
+        String espejoEstado();
+
+        /** Pedir a Android permiso para compartir la pantalla con el PC que está abierto. */
+        void espejoEmpezar();
+
+        void espejoParar();
+
+        /** Abrir Ajustes › Accesibilidad (para activar las «manos»). */
+        void espejoAccesibilidad();
+
+        /** Abrir la información de la app (Android 13+: «Permitir ajustes restringidos»). */
+        void espejoInfoApp();
     }
 
     public static final Set<String> DEL_LANZADOR = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
@@ -70,7 +84,8 @@ public final class Acciones {
     public static final Set<String> DE_LA_INTERFAZ = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "config", "llaveRechazada", "cambiarPc", "olvidarEste", "pantallaCompleta", "mantenerEncendida",
             "ajustesApp", "cambiarAjusteApp", "actualizar", "leerPortapapeles", "copiar", "descargar", "escuchar",
-            "pararEscucha", "hablar", "callar", "escanear", "version")));
+            "pararEscucha", "hablar", "callar", "escanear", "version", "espejoEstado", "espejoEmpezar", "espejoParar",
+            "espejoAccesibilidad", "espejoInfoApp")));
 
     private final Controlador c;
     private final Pasarela pasarela;
@@ -227,5 +242,26 @@ public final class Acciones {
 
     public void callar() {
         n.callar();
+    }
+
+    // -------------------------------------------------------- manejar el móvil ----
+    public String espejoEstado() {
+        return n.espejoEstado();
+    }
+
+    public void espejoEmpezar() {
+        n.espejoEmpezar();
+    }
+
+    public void espejoParar() {
+        n.espejoParar();
+    }
+
+    public void espejoAccesibilidad() {
+        n.espejoAccesibilidad();
+    }
+
+    public void espejoInfoApp() {
+        n.espejoInfoApp();
     }
 }

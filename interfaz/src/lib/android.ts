@@ -26,6 +26,22 @@ interface PuenteNativo {
   cambiarAjusteApp?: (clave: string, valor: boolean) => void;
   actualizar?: () => void;
   leerPortapapeles?: () => string;
+  // compartir la pantalla del móvil con el PC (app 2.2+)
+  espejoEstado?: () => string;
+  espejoEmpezar?: () => void;
+  espejoParar?: () => void;
+  espejoAccesibilidad?: () => void;
+  espejoInfoApp?: () => void;
+}
+
+/** Cómo va «compartir la pantalla con el PC» en esta app. */
+export interface EstadoEspejo {
+  fase: '' | 'conectando' | 'esperando' | 'viendo' | 'reconectando' | 'fin';
+  detalle: string;
+  pc: string;          // id del PC con el que comparte
+  nombre: string;
+  toques: boolean;     // la accesibilidad de PilotoPC está activa
+  android: number;     // versión de Android (API)
 }
 
 declare global {
@@ -33,6 +49,7 @@ declare global {
     __pilotoAtras?: () => boolean;
     __pilotoAbrir?: (que: string) => void;
     __pilotoAjustesApp?: (json: string) => void;
+    __pilotoEspejo?: (json: string) => void;
   }
 }
 

@@ -28,6 +28,15 @@ export interface Oyentes {
   aviso?: (texto: string) => void;
   primeraImagen?: () => void;
   grabacion?: (g: { estado: 'grabando' | 'lista' | 'error'; id?: string; pasos?: number; segundos?: number; error?: string; lleno?: boolean }) => void;
+  /** Cualquier otro mensaje del otro lado (p. ej. «movil» o «foco» en el espejo del móvil). */
+  otro?: (o: any) => void;
+}
+
+export interface Opciones {
+  /** Dónde conectar (por defecto la pantalla del PC). */
+  ruta?: string;
+  /** Textos propios para los cierres (tienen prioridad sobre los de la pantalla del PC). */
+  cierres?: Record<number, Omit<Cierre, 'codigo'>>;
 }
 
 type Imagen = { img: VideoFrame | ImageBitmap; n: number };
@@ -86,7 +95,7 @@ export class Visor {
   control = false;
   estado: EstadoVisor = 'conectando';
 
-  constructor(private canvas: HTMLCanvasElement, private on: Oyentes = {}) {
+  constructor(private canvas: HTMLCanvasElement, private on: Oyentes = {}, private opc: Opciones = {}) {
     const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!ctx) throw new Error('Este navegador no puede pintar la pantalla.');
     this.ctx = ctx;
@@ -101,7 +110,7 @@ export class Visor {
     this.ponerEstado(this.hayImagen ? 'reconectando' : 'conectando');
     let ws: WebSocket;
     try {
-      ws = new WebSocket(urlWs('/ws/pantalla'));
+      ws = new WebSocket(urlWs(this.opc.ruta ?? '/ws/pantalla'));
     } catch {
       this.reconectar();
       return;
@@ -129,7 +138,7 @@ export class Visor {
       this.ws = null;
       this.reiniciarDescodificador();
       if (this.cerrado) return;
-      const c = CIERRES[ev.code];
+      const c = this.opc.cierres?.[ev.code] ?? CIERRES[ev.code];
       if (c && !c.reintentar) {
         this.ponerEstado('cerrado', { codigo: ev.code, ...c });
         return;
@@ -265,6 +274,8 @@ export class Visor {
       case 'grabacion':
         this.on.grabacion?.(o);
         break;
+      default:
+        this.on.otro?.(o);
     }
   }
 
@@ -428,6 +439,15 @@ export class Visor {
     }
     this.confirmarTodo();
     this.esperandoClave = true;
+  }
+
+  /** El otro lado se ha ido (y volverá con su propia cuenta de imágenes): olvidar lo pendiente sin confirmarlo. */
+  olvidar() {
+    this.sinAck = [];
+    this.reiniciarDescodificador();
+    this.info = null;
+    this.hayImagen = false;               // al volver, la primera imagen se avisa otra vez
+    if (this.ws) this.ponerEstado('conectando');
   }
 
   /** Imagen actual como PNG (para «Captura»). */

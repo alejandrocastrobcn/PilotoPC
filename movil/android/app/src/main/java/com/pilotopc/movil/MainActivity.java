@@ -13,6 +13,8 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -86,6 +88,8 @@ public class MainActivity extends Activity {
     private static final int PERMISO_MICRO = 13;
     private static final int PERMISO_AVISOS = 14;
     private static final int PERMISO_ESCRIBIR = 15;
+    private static final int PIDE_CAPTURA = 16;
+    static final String ABRIR_ESPEJO = "com.pilotopc.movil.ESPEJO";
     private static final int FONDO = Color.parseColor("#0B0D12");
     private static final String PC = "pc";
     private static final String LANZADOR = "lanzador";
@@ -120,6 +124,11 @@ public class MainActivity extends Activity {
     private String abrirPendiente;
     private String pcPendiente;
     private String vinculoPendiente;
+    /** El PC pidió (por un aviso) manejar el móvil: al entrar en él, se pregunta. */
+    private String espejoPendiente;
+    private PcGuardado espejoPara;
+    private String espejoRuta;
+    private final Runnable alCambiarEspejo = () -> ui.post(this::avisarEspejo);
 
     // ------------------------------------------------------------------ ciclo de vida ----
     @Override
@@ -143,6 +152,7 @@ public class MainActivity extends Activity {
             return;
         }
         c = new Controlador(new Telefono(), pasarela, new Buscador(t -> Log.i(App.LOG, t)));
+        EspejoServicio.oyente = alCambiarEspejo;
         acciones = new Acciones(c, pasarela, new Nativo());
         red = new Red(this, () -> {
             Controlador x = c;
@@ -182,6 +192,7 @@ public class MainActivity extends Activity {
         if (Controlador.BLOQUEADO.equals(fase)) pedirHuella(true);
         AvisosServicio.actualizar(this);      // por si se cambió el permiso en los ajustes del móvil
         avisarAjustes();
+        avisarEspejo();
         actualizarPcEnPantalla();
     }
 
@@ -199,6 +210,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         pcEnPantalla = null;
+        if (EspejoServicio.oyente == alCambiarEspejo) EspejoServicio.oyente = null;
         if (red != null) red.parar();
         if (voz != null) voz.cerrar();
         if (c != null) c.cerrar();
@@ -239,6 +251,8 @@ public class MainActivity extends Activity {
             ValueCallback<Uri[]> cb = archivos;
             archivos = null;
             if (cb != null) cb.onReceiveValue(codigo == RESULT_OK ? elegidos(datos) : null);
+        } else if (peticion == PIDE_CAPTURA) {
+            capturaAceptada(codigo, datos);
         }
     }
 
@@ -538,6 +552,12 @@ public class MainActivity extends Activity {
             pcPendiente = null;
             if (p != null) abrirAvisos(p);
         }
+        String e = espejoPendiente;
+        PcGuardado act = c.actual();
+        if (e != null && Controlador.CONECTADO.equals(fase) && act != null && act.pc.equals(e)) {
+            espejoPendiente = null;
+            ui.postDelayed(this::empezarEspejo, 600);       // que se vea primero la interfaz del PC
+        }
         actualizarPcEnPantalla();
     }
 
@@ -673,6 +693,8 @@ public class MainActivity extends Activity {
             if (m != null) toast(m);
         } else if (AvisosServicio.ABRIR_AVISO.equals(a)) {
             abrirAvisos(i.getStringExtra(AvisosServicio.EXTRA_PC));
+        } else if (ABRIR_ESPEJO.equals(a)) {
+            espejoDesdeAviso(i.getStringExtra(AvisosServicio.EXTRA_PC));
         } else if (Intent.ACTION_VIEW.equals(a) && i.getData() != null && "pilotopc".equals(i.getData().getScheme())) {
             vinculoEntrante(i.getDataString());
         }
@@ -705,6 +727,97 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException e) {
             toast("No hay ningún navegador para abrir el enlace.");
+        }
+    }
+
+    // --------------------------------------------------------- manejar el móvil ----
+    /** Que la interfaz del PC (dentro de la app) sepa cómo va «Manejar el móvil desde el PC». */
+    private void avisarEspejo() {
+        if (enPc()) js("window.__pilotoEspejo&&window.__pilotoEspejo(" + q(EspejoServicio.estado()) + ")");
+    }
+
+    /** Tocar el aviso «el PC quiere manejar tu móvil»: entrar en ese PC y preguntar. */
+    private void espejoDesdeAviso(String pc) {
+        if (pc == null) return;
+        PcGuardado a = c.actual();
+        if (!c.bloqueado() && a != null && a.pc.equals(pc) && Controlador.CONECTADO.equals(c.fase())) {
+            if (!enPc()) cargar(PC);
+            ui.postDelayed(this::empezarEspejo, 600);
+            return;
+        }
+        espejoPendiente = pc;
+        if (!c.bloqueado()) c.conectar(pc);
+    }
+
+    /** Android pregunta «¿Compartir la pantalla?» (siempre: no se puede saltar). */
+    private void empezarEspejo() {
+        PcGuardado a = c.actual();
+        Buscador.Ruta r = c.ruta();
+        if (a == null || r == null || !Controlador.CONECTADO.equals(c.fase())) {
+            toast("Entra primero en tu PC.");
+            return;
+        }
+        if (EspejoServicio.activo() && a.pc.equals(EspejoServicio.pcId)) {
+            avisarEspejo();
+            return;
+        }
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) {
+            toast("Este móvil no deja compartir la pantalla.");
+            return;
+        }
+        Intent i = Build.VERSION.SDK_INT >= 34
+                ? mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                : mpm.createScreenCaptureIntent();
+        espejoPara = a;
+        espejoRuta = r.base;
+        esperandoOtraApp = true;
+        try {
+            startActivityForResult(i, PIDE_CAPTURA);
+        } catch (ActivityNotFoundException e) {
+            esperandoOtraApp = false;
+            toast("Este móvil no deja compartir la pantalla.");
+        }
+    }
+
+    private void capturaAceptada(int codigo, Intent datos) {
+        PcGuardado a = espejoPara;
+        String base = espejoRuta;
+        espejoPara = null;
+        espejoRuta = null;
+        if (codigo != RESULT_OK || datos == null || a == null || base == null) {
+            EspejoServicio.detalle = "No se compartió la pantalla (cancelado en el móvil).";
+            avisarEspejo();
+            return;
+        }
+        Intent s = new Intent(this, EspejoServicio.class)
+                .putExtra(EspejoServicio.EXTRA_RESULTADO, codigo)
+                .putExtra(EspejoServicio.EXTRA_DATOS, datos)
+                .putExtra(EspejoServicio.EXTRA_BASE, base)
+                .putExtra(EspejoServicio.EXTRA_TOKEN, a.token)
+                .putExtra(EspejoServicio.EXTRA_PC, a.pc)
+                .putExtra(EspejoServicio.EXTRA_NOMBRE, a.nombre);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(s);
+            else startService(s);
+        } catch (RuntimeException e) {
+            Log.w(App.LOG, "Espejo", e);
+            toast("No se pudo empezar a compartir: " + e.getMessage());
+        }
+    }
+
+    private void pararEspejo() {
+        if (!EspejoServicio.activo()) return;
+        startService(new Intent(this, EspejoServicio.class).setAction(EspejoServicio.PARAR));
+    }
+
+    private void abrirAjuste(Intent i) {
+        esperandoOtraApp = true;
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException e) {
+            esperandoOtraApp = false;
+            toast("No encuentro ese ajuste en este móvil.");
         }
     }
 
@@ -950,6 +1063,32 @@ public class MainActivity extends Activity {
         public int versionCode() {
             return App.versionCode(MainActivity.this);
         }
+
+        @Override
+        public String espejoEstado() {
+            return EspejoServicio.estado();
+        }
+
+        @Override
+        public void espejoEmpezar() {
+            ui.post(MainActivity.this::empezarEspejo);
+        }
+
+        @Override
+        public void espejoParar() {
+            ui.post(MainActivity.this::pararEspejo);
+        }
+
+        @Override
+        public void espejoAccesibilidad() {
+            ui.post(() -> abrirAjuste(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
+
+        @Override
+        public void espejoInfoApp() {
+            ui.post(() -> abrirAjuste(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))));
+        }
     }
 
     /**
@@ -1108,6 +1247,32 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void callar() {
             if (puede("callar")) acciones.callar();
+        }
+
+        // ---- manejar el móvil desde el PC
+        @JavascriptInterface
+        public String espejoEstado() {
+            return puede("espejoEstado") ? acciones.espejoEstado() : null;
+        }
+
+        @JavascriptInterface
+        public void espejoEmpezar() {
+            if (puede("espejoEmpezar")) acciones.espejoEmpezar();
+        }
+
+        @JavascriptInterface
+        public void espejoParar() {
+            if (puede("espejoParar")) acciones.espejoParar();
+        }
+
+        @JavascriptInterface
+        public void espejoAccesibilidad() {
+            if (puede("espejoAccesibilidad")) acciones.espejoAccesibilidad();
+        }
+
+        @JavascriptInterface
+        public void espejoInfoApp() {
+            if (puede("espejoInfoApp")) acciones.espejoInfoApp();
         }
     }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye, FolderOpen, Clapperboard, Circle, Swords } from '@lucide/svelte';
+  import { House, MonitorSmartphone, ListTodo, ScrollText, Smartphone, Settings, Ellipsis, Square, Eye, FolderOpen, Clapperboard, Circle, Swords, TabletSmartphone } from '@lucide/svelte';
   import { tienda } from './tienda.svelte';
   import { rutas } from './rutas.svelte';
   import Logo from './Logo.svelte';
@@ -11,9 +11,11 @@
   let { children }: { children: Snippet } = $props();
 
   const remoto = $derived(!tienda.esLocal);
+  const enMovil = $derived(tienda.quien?.tipo === 'movil');
   const entradas = $derived([
     { id: 'inicio', etiqueta: 'Inicio', icono: House },
     ...(remoto ? [{ id: 'pantalla', etiqueta: 'Pantalla', icono: MonitorSmartphone }] : []),
+    ...(enMovil ? [] : [{ id: 'movil', etiqueta: 'Móvil', icono: TabletSmartphone }]),
     { id: 'tareas', etiqueta: 'Tareas', icono: ListTodo },
     { id: 'archivos', etiqueta: 'Archivos', icono: FolderOpen },
     { id: 'minecraft', etiqueta: 'Minecraft', icono: Swords },
@@ -30,7 +32,7 @@
     ...(remoto ? [] : [{ id: 'resultados', etiqueta: 'Resultados', icono: ScrollText }]),
     { id: 'mas', etiqueta: 'Más', icono: Ellipsis },
   ]);
-  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico', 'minecraft', ...(remoto ? ['resultados'] : [])].includes(rutas.seccion));
+  const enMas = $derived(['mas', 'dispositivos', 'ajustes', 'diagnostico', 'minecraft', 'movil', ...(remoto ? ['resultados'] : [])].includes(rutas.seccion));
   const macro = $derived(tienda.macroSonando);
   const grabandoPC = $derived(tienda.grabacion?.donde === 'pc' && (tienda.grabacion.estado === 'cuenta' || tienda.grabacion.estado === 'grabando') ? tienda.grabacion : null);
 
@@ -47,7 +49,7 @@
   const fase = $derived(p?.fase === 'pensando' ? 'Pensando' : p?.fase === 'actuando' ? 'Actuando' : p?.fase === 'mirando' ? 'Mirando' : 'Preparando');
 </script>
 
-<div class="marco" class:pantalla-completa={rutas.seccion === 'pantalla'}>
+<div class="marco" class:pantalla-completa={rutas.seccion === 'pantalla' || (rutas.seccion === 'movil' && !!rutas.sub)}>
   <aside class="lateral solo-escritorio">
     <div class="cabeza-lateral">
       <a class="marca" href="#/inicio" aria-label="PilotoPC, inicio">
@@ -121,7 +123,7 @@
         <Square size={13} fill="currentColor" /> <span>{grabandoPC ? 'Terminar' : 'Detener'}</span>
       </button>
     </div>
-  {:else if tienda.ocupado && rutas.seccion !== 'inicio' && rutas.seccion !== 'pantalla'}
+  {:else if tienda.ocupado && rutas.seccion !== 'inicio' && rutas.seccion !== 'pantalla' && !(rutas.seccion === 'movil' && rutas.sub)}
     <div class="trabajando" role="status">
       <a href="#/inicio" class="info">
         <span class="anillo"></span>
@@ -136,7 +138,7 @@
     </div>
   {/if}
 
-  <nav class="inferior solo-movil" class:oculta={rutas.seccion === 'pantalla'} aria-label="Secciones">
+  <nav class="inferior solo-movil" class:oculta={rutas.seccion === 'pantalla' || (rutas.seccion === 'movil' && !!rutas.sub)} aria-label="Secciones">
     {#each inferior as e (e.id)}
       {@const Icono = e.icono}
       {@const activa = e.id === 'mas' ? enMas : rutas.seccion === e.id}

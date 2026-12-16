@@ -8,6 +8,11 @@ App nativa mínima (Java, sin librerías externas, ~80 KB):
   llegan solas con las actualizaciones del PC, sin reinstalar la app.
 - **Enciende el PC** apagado (Wake-on-LAN): el PC le pasa sus tarjetas de red en `/api/movil/cita` (`encender`) y la
   app manda el paquete mágico por la WiFi (`nucleo/Despertador.java`, puertos 9 y 7) y entra en cuanto responde.
+- **Deja que el PC maneje el móvil** (vista «Móvil» del PC): `EspejoServicio` captura la pantalla con
+  *MediaProjection* (Android pregunta cada vez) y la manda en H.264 (o JPEG) por `/ws/movil/espejo`, con el mismo
+  formato de imágenes y acuses que la pantalla remota del PC. `ManosServicio` (servicio de accesibilidad, se activa una
+  vez a mano) hace los toques, deslizamientos, rueda, zoom, teclas y botones (atrás, inicio, volumen…) y escribe en el
+  campo activo. El protocolo de las órdenes está en `piloto/espejo.py`; el núcleo sin Android, en `nucleo/Espejo.java`.
 - **Avisa de versiones nuevas de la app**: el PC anuncia `movil/version.json` en `/api/hola` y sirve `PilotoPC.apk` en
   `/app.apk`.
 

@@ -177,6 +177,10 @@ public class AvisosServicio extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         String tipo = a.optString("tipo", "pc");
+        if ("espejo".equals(tipo)) {
+            pedidoEspejo(nm, p, a);
+            return;
+        }
         String titulo = a.optString("titulo", "PilotoPC");
         String texto = a.optString("texto", "");
         boolean seguridad = "seguridad".equals(tipo);
@@ -199,6 +203,39 @@ public class AvisosServicio extends Service {
         String id = a.optString("id", String.valueOf(cuando));
         try {
             nm.notify("aviso", (p.pc + id).hashCode(), b.build());
+        } catch (SecurityException e) {
+            Log.w(App.LOG, "Sin permiso para avisar", e);
+        }
+    }
+
+    /** «El PC quiere manejar tu móvil»: solo en el móvil al que va (lleva «para»), y al tocarlo se pregunta. */
+    @SuppressWarnings("deprecation")
+    private void pedidoEspejo(NotificationManager nm, PcGuardado p, JSONObject a) {
+        String para = a.optString("para", "");
+        if (!para.isEmpty() && !para.equals(p.dispositivo)) return;
+        if (EspejoServicio.activo() && p.pc.equals(EspejoServicio.pcId)) return;       // ya está compartiendo
+        double ts = a.optDouble("ts", 0);
+        long cuando = ts <= 0 ? System.currentTimeMillis() : ts < 1e12 ? (long) (ts * 1000) : (long) ts;
+        if (System.currentTimeMillis() - cuando > 10 * 60_000) return;                    // pedido viejo: ya no vale
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction(MainActivity.ABRIR_ESPEJO).putExtra(EXTRA_PC, p.pc);
+        PendingIntent pi = PendingIntent.getActivity(this, ("espejo" + p.pc).hashCode(), i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String texto = a.optString("texto", "Toca aquí para permitirlo.");
+        Notification.Builder b = constructor(App.CANAL_PEDIDOS)
+                .setSmallIcon(R.drawable.ic_noti)
+                .setContentTitle(a.optString("titulo", "Tu PC quiere manejar este móvil"))
+                .setContentText(texto)
+                .setStyle(new Notification.BigTextStyle().bigText(texto))
+                .setColor(Color.parseColor("#22D3EE"))
+                .setWhen(cuando)
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .setContentIntent(pi);
+        if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(120_000);
+        else b.setPriority(Notification.PRIORITY_HIGH);
+        try {
+            nm.notify("espejo", p.pc.hashCode(), b.build());
         } catch (SecurityException e) {
             Log.w(App.LOG, "Sin permiso para avisar", e);
         }

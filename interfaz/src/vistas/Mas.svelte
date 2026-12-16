@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText, Monitor, AppWindow, Swords } from '@lucide/svelte';
+  import { Smartphone, Settings, Stethoscope, Info, ChevronRight, LogOut, Brain, Bell, ClipboardList, ScrollText, Monitor, AppWindow, Swords, ScreenShare, TabletSmartphone } from '@lucide/svelte';
+  import { onMount } from 'svelte';
+  import { espejoMovil } from '../lib/espejoMovil.svelte';
+  import CompartirPantalla from './movil/CompartirPantalla.svelte';
   import { llamarNativo } from '../lib/android';
   import { tienda } from '../lib/tienda.svelte';
   import { conexion } from '../lib/api';
@@ -17,7 +20,16 @@
     { href: '#/ajustes/acerca', titulo: 'Acerca de', texto: 'Versión y actualizaciones', icono: Info },
   ];
   let confirmar = $state(false);
+  let hojaEspejo = $state(false);
+  onMount(() => espejoMovil.enganchar());
   const rapidas = $derived([
+    ...(espejoMovil.posible ? [
+      { titulo: 'Compartir pantalla con el PC', texto: espejoMovil.activo ? 'Compartiendo ahora' : 'Que el PC vea y maneje este móvil',
+        icono: ScreenShare, accion: () => (hojaEspejo = true), globo: 0 },
+    ] : []),
+    ...(tienda.quien?.tipo !== 'movil' ? [
+      { titulo: 'Manejar el móvil', texto: 'Ver y usar tu móvil desde aquí', icono: TabletSmartphone, accion: () => (location.hash = '#/movil'), globo: 0 },
+    ] : []),
     { titulo: 'Avisos', texto: tienda.sinLeer ? `${tienda.sinLeer} sin leer` : 'Lo que ha pasado en el PC', icono: Bell,
       accion: () => tienda.verAvisos(), globo: tienda.sinLeer },
     { titulo: 'Minecraft', texto: tienda.jugador?.activo ? 'El bot está jugando' : 'El bot juega solo a Bedwars', icono: Swords,
@@ -70,6 +82,10 @@
     <button class="salir" onclick={() => (confirmar = true)}><LogOut size={17} /> Desvincular este {tienda.quien?.tipo === 'movil' ? 'dispositivo' : 'navegador'}</button>
   {/if}
 </div>
+
+<Hoja bind:abierta={hojaEspejo} titulo="Manejar este móvil desde el PC" ancho={460}>
+  <CompartirPantalla />
+</Hoja>
 
 <Hoja bind:abierta={confirmar} titulo="¿Desvincular este {tienda.quien?.tipo === 'movil' ? 'dispositivo' : 'navegador'}?" ancho={420}
   subtitulo="Para volver a entrar necesitarás un código nuevo del PC.">

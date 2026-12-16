@@ -19,6 +19,8 @@ public class App extends Application {
     static final String CANAL_SEGURIDAD = "seguridad";
     static final String CANAL_SERVICIO = "servicio";
     static final String CANAL_ENVIOS = "envios";
+    static final String CANAL_ESPEJO = "espejo";
+    static final String CANAL_PEDIDOS = "espejo_pedidos";
 
     @Override
     public void onCreate() {
@@ -45,6 +47,13 @@ public class App extends Application {
         nm.createNotificationChannel(seguridad);
         nm.createNotificationChannel(servicio);
         nm.createNotificationChannel(envios);
+        NotificationChannel espejo = new NotificationChannel(CANAL_ESPEJO, "Compartir la pantalla con el PC", NotificationManager.IMPORTANCE_LOW);
+        espejo.setDescription("Mientras el PC puede ver y manejar este móvil (con el botón para cortarlo).");
+        espejo.setShowBadge(false);
+        NotificationChannel pedidos = new NotificationChannel(CANAL_PEDIDOS, "El PC pide manejar el móvil", NotificationManager.IMPORTANCE_HIGH);
+        pedidos.setDescription("Cuando pulsas «Conectar» en la sección «Móvil» del PC con la app cerrada.");
+        nm.createNotificationChannel(espejo);
+        nm.createNotificationChannel(pedidos);
     }
 
     static PackageInfo paquete(Context c) {

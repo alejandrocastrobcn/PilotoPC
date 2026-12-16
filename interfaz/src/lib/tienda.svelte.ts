@@ -29,6 +29,17 @@ export interface Dispositivo {
   id: string; tipo: 'movil' | 'navegador'; nombre: string; modelo: string; creado: number; ultimo_uso: number;
   ultima_ip: string; temporal?: boolean;
 }
+/** Un móvil vinculado, visto desde «Manejar el móvil» (GET /api/espejo). */
+export interface MovilEspejo {
+  id: string; nombre: string; modelo: string; ultimo_uso: number;
+  compartiendo: boolean;     // la app está compartiendo su pantalla con este PC ahora
+  viendo: boolean;           // alguien lo tiene abierto en una ventana
+  abierta: boolean;          // la app del móvil está abierta y conectada
+  aviso: boolean;            // se le puede mandar un aviso para que acepte
+  toques: boolean;           // la accesibilidad está activa: se puede tocar
+  android: number; app: string; ancho: number; alto: number;
+}
+export interface PedidoEspejo { de: string; pc: string; cuando: number }
 export interface Tunel {
   activo: boolean; url: string | null; estado: string; error?: string | null;
   fase: 'apagado' | 'preparando' | 'descargando' | 'conectando' | 'disponible' | 'reconectando' | 'error';
@@ -148,6 +159,8 @@ class Tienda {
   dispositivos = $state<Dispositivo[]>([]);
   conexiones = $state(0);
   viendo = $state<string[]>([]);            // quién está viendo la pantalla de este PC ahora mismo
+  moviles = $state<MovilEspejo[]>([]);       // los móviles que se pueden manejar desde aquí
+  pedidoEspejo = $state<PedidoEspejo | null>(null);   // (en el móvil) el PC pide ver y manejar este móvil
   seguridad = $state<EventoSeguridad[] | null>(null);   // actividad reciente (se carga al abrir Dispositivos)
   actualizacion = $state<Actualizacion | null>(null);
   ultimoFin = $state<FinTarea | null>(null);
@@ -358,6 +371,7 @@ class Tienda {
     if (this.sistema.actualizacion && !this.actualizacion) this.actualizacion = this.sistema.actualizacion;
   }
   async cargarTareas() { this.tareas = (await get<{ tareas: Tarea[] }>('/api/tareas')).tareas; }
+  async cargarMoviles() { this.moviles = (await get<{ moviles: MovilEspejo[] }>('/api/espejo')).moviles; }
   async cargarDispositivos() { this.dispositivos = (await get<{ dispositivos: Dispositivo[] }>('/api/dispositivos')).dispositivos; }
   async cargarSeguridad() { this.seguridad = (await get<{ eventos: EventoSeguridad[] }>('/api/seguridad')).eventos; }
 
@@ -498,6 +512,12 @@ class Tienda {
         break;
       case 'pantalla':
         this.viendo = ev.viendo ?? [];
+        break;
+      case 'espejo':
+        this.moviles = ev.moviles ?? [];
+        break;
+      case 'espejo_pedido':
+        this.pedidoEspejo = { de: String(ev.de ?? 'El PC'), pc: String(ev.pc ?? ''), cuando: Date.now() };
         break;
       case 'actualizacion': {
         const { t: _t, ...a } = ev;
